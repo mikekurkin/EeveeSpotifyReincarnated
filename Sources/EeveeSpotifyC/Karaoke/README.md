@@ -55,7 +55,8 @@ how loud the vocals still are in it (lower is better), both medians:
 | the song as it is | | 4.6 dB | 0 dB |
 
 The RoFormer is [KimberleyJensen's vocal checkpoint](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model)
-(MIT), and SCNet is [starrytong's](https://github.com/starrytong/SCNet) (MIT). They are not part of this project: the app
+(MIT), Light is HiDolen's Mini-BS-RoFormer-18M (MIT), and SCNet is
+[starrytong's](https://github.com/starrytong/SCNet) (MIT). They are not part of this project: the app
 downloads them from [Vitrine's page on Hugging Face](https://huggingface.co/My-Name-Is-Jeff/vitrine-sing) when asked to,
 and checks them against sizes and checksums kept in the code.
 

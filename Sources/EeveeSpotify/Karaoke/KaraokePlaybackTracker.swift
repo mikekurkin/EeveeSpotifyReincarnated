@@ -20,6 +20,10 @@ final class KaraokePlaybackTracker {
     private var lastTrackId: String?
     // Only ever set from the player observer, unlike lastTrackId (which a lyrics fetch also sets).
     private var observedTrackId: String?
+    private var lastURI: String?
+    private var lastIsPaused = false
+    // of the last few songs: the one before is still heard while karaoke holds its end.
+    private var infos: [(uri: String, title: String, artist: String)] = []
 
     private var didDumpStateShape = false
 
@@ -86,6 +90,13 @@ final class KaraokePlaybackTracker {
         let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? lastPlaybackSpeed
         let isPlaying: Bool = (safeValue("isPlaying") as? Bool) ?? lastIsPlaying
 
+        let isPaused = (safeValue("isPaused") as? Bool) ?? !isPlaying
+        func trackText(_ key: String) -> String {
+            guard let trackObj, trackObj.responds(to: Selector(key)) else { return "" }
+            return trackObj.value(forKey: key) as? String ?? ""
+        }
+        let title = trackText("trackTitle"), artist = trackText("artistName")
+
         // A state whose item is not a music track (podcast episode, ad, local file)
         // means the previous track's lyrics no longer apply.
         let isNonTrackItem = trackId == nil && !uriString.isEmpty
@@ -95,6 +106,13 @@ final class KaraokePlaybackTracker {
             self.lastPositionStamp = self.uptimeSec()
             self.lastPlaybackSpeed = playbackSpeed
             self.lastIsPlaying = isPlaying
+            self.lastIsPaused = isPaused
+            if !uriString.isEmpty {
+                self.lastURI = uriString
+                self.infos.removeAll { $0.uri == uriString }
+                self.infos.append((uriString, title, artist))
+                if self.infos.count > 4 { self.infos.removeFirst() }
+            }
 
             let previousTrackId = self.lastTrackId
             let previousObservedTrackId = self.observedTrackId
@@ -154,6 +172,31 @@ final class KaraokePlaybackTracker {
 
     func isPlaying() -> Bool {
         queue.sync { lastIsPlaying }
+    }
+
+    func isPaused() -> Bool {
+        queue.sync { lastIsPaused }
+    }
+
+    /// The URI of the item the player reports, a song or not.
+    func currentURI() -> String? {
+        queue.sync { lastURI }
+    }
+
+    func info(ofURI uri: String) -> (title: String, artist: String)? {
+        queue.sync { infos.last { $0.uri == uri }.map { ($0.title, $0.artist) } }
+    }
+
+    /// The track that is heard: karaoke reads ahead, so for a few seconds the player can report the one after it.
+    /// Main thread, like heardPositionMs().
+    func heardTrackId() -> String? {
+        guard let uri = KaraokeFeature.heard()?.uri else { return currentTrackId() }
+        return uri.hasPrefix("spotify:track:") ? String(uri.dropFirst("spotify:track:".count)) : nil
+    }
+
+    func heardPositionMs() -> Int {
+        guard let position = KaraokeFeature.heard()?.position else { return currentPositionMs() }
+        return Int(position * 1000)
     }
 
     private func uptimeSec() -> TimeInterval {

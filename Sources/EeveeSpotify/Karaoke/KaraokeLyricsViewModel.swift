@@ -2,14 +2,17 @@ import SwiftUI
 
 /// Keeps the open custom lyrics view in step with the playing track. When a song ends and the
 /// next one starts, it swaps in that song's lyrics (fetching them if Spotify hasn't), and gives up
-/// — closing the view — only if none turn up.
+/// — closing the view, or saying so where the view has more to show — only if none turn up.
 @available(iOS 15.0, *)
 final class KaraokeLyricsViewModel: ObservableObject {
     @Published private(set) var trackId: String?
     @Published private(set) var lyrics: KaraokeLyricsDto?
     @Published private(set) var layouts: [KaraokeLineLayout] = []
+    /// The song has none, after they were asked for.
+    @Published private(set) var hasNone = false
 
-    private let onNoLyrics: () -> Void
+    /// nil for a view that stays open without lyrics.
+    private let onNoLyrics: (() -> Void)?
     private var observer: NSObjectProtocol?
     private var retryWork: DispatchWorkItem?
     private var attempts = 0
@@ -17,13 +20,14 @@ final class KaraokeLyricsViewModel: ObservableObject {
     private let maxAttempts = 4
     private let retryInterval: TimeInterval = 2.0
 
-    init(trackId: String?, lyrics: KaraokeLyricsDto, onNoLyrics: @escaping () -> Void) {
+    init(trackId: String?, lyrics: KaraokeLyricsDto?, onNoLyrics: (() -> Void)?) {
         self.trackId = trackId
         self.onNoLyrics = onNoLyrics
         apply(lyrics)
         observer = NotificationCenter.default.addObserver(
             forName: .eeveeKaraokeLyricsChanged, object: nil, queue: .main
         ) { [weak self] _ in self?.sync() }
+        if lyrics == nil { DispatchQueue.main.async { [weak self] in self?.sync() } }
     }
 
     deinit {
@@ -41,13 +45,25 @@ final class KaraokeLyricsViewModel: ObservableObject {
     }
 
     private func sync() {
-        guard let playing = KaraokePlaybackTracker.shared.currentTrackId() else { return }
+        guard let playing = KaraokePlaybackTracker.shared.heardTrackId() else {
+            // A podcast or an ad: the song's lyrics are over.
+            if onNoLyrics == nil {
+                retryWork?.cancel()
+                retryWork = nil
+                trackId = nil
+                apply(nil)
+                hasNone = true
+            }
+            return
+        }
 
-        let stored = KaraokeLyricsStore.shared.lyrics(forTrackId: playing)
+        let shown = UserDefaults.karaokeOptions.enabled && UserDefaults.lyricsSource.supportsCustomLyricsView
+        let stored = shown ? KaraokeLyricsStore.shared.lyrics(forTrackId: playing) : nil
         if playing != trackId {
             retryWork?.cancel()
             retryWork = nil
             attempts = 0
+            hasNone = false
             trackId = playing
             apply(stored)
         } else if lyrics == nil, let stored {
@@ -55,8 +71,9 @@ final class KaraokeLyricsViewModel: ObservableObject {
         }
 
         if lyrics == nil {
-            fetchMissingLyrics()
+            if shown { fetchMissingLyrics() } else { hasNone = true }
         } else {
+            hasNone = false
             retryWork?.cancel()
             retryWork = nil
         }
@@ -65,6 +82,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
     private func fetchMissingLyrics() {
         guard retryWork == nil, let trackId else { return }
         guard attempts < maxAttempts else {
+            hasNone = true
+            guard let onNoLyrics else { return }
             writeDebugLog("[Karaoke] no lyrics for \(trackId) after \(attempts) attempts, closing custom lyrics view")
             onNoLyrics()
             return

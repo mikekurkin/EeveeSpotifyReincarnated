@@ -127,6 +127,7 @@ class KaraokeStateObservableProbeHook: ClassHook<NSObject> {
             didDumpStateObservable = true
             karaokeDumpClassMethods("stateObservable", of: observable)
         }
+        KaraokePlayer.player = observable as? NSObject
         if !karaokeObserverRegistered {
             karaokeObserverRegistered = true
             writeDebugLog("[Karaoke] registering playback observer on SPTEsperantoPlayer via provideStateObservable")

@@ -82,7 +82,16 @@ private func checkZeroTabsThenAddLater() {
     let source = glassTabBarSource()
     let observer = body(in: source, after: ".eeveeTabBarOptionsChanged")
     let activate = body(in: source, after: "func activateGlassCustomTabs()")
-    let hook = activate.range(of: "CustomTabsGroup().activate()")
+    // Karaoke opens pages through the same dispatcher, so one function hooks it for both.
+    let hook = activate.range(of: "CustomTabs.hookDispatcher()")
+    require(hook != nil, "custom tabs must hook the link dispatcher")
+    let hooking = body(in: source, after: "func hookDispatcher()")
+    require(source.components(separatedBy: "CustomTabsGroup().activate()").count == 2,
+            "the link dispatcher must be hooked in one place")
+    require(hooking.range(of: "guard !hooked else { return true }").map { guardRange in
+        hooking.range(of: "CustomTabsGroup().activate()").map { guardRange.upperBound < $0.lowerBound } ?? false
+    } ?? false && hooking.contains("hooked = true"),
+            "asking for the link dispatcher again must not hook it twice")
     let head = hook.map { String(activate[..<$0.lowerBound]) } ?? ""
     let activateCall = observer.range(of: "activateGlassCustomTabs()")
     let syncCall = observer.range(of: "sync(")

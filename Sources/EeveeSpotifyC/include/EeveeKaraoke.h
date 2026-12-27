@@ -29,7 +29,7 @@ API_AVAILABLE(ios(16.0), macos(13.0))
 - (nullable instancetype)initWithModel:(MLModel *)model NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 // a copy of it on the Neural Engine, already warm, which then takes every window; nil takes it away. any thread.
-- (void)setFastModel:(nullable MLModel *)model;
+- (void)setFastModel:(nullable MLModel *)model NS_SWIFT_NAME(setFastModel(_:));
 // that copy failed a window and is not used any more. any thread.
 @property (nonatomic, readonly) BOOL fastFailed;
 // one prediction of silence, which Core ML spends allocating and specializing, so the first real window does not. any thread.
@@ -59,10 +59,10 @@ void EeveeKaraokeSetLevel(float level);
 void EeveeKaraokeHoldBudget(BOOL held);
 
 typedef struct {
-    BOOL mixing;            // the level is heard now
-    BOOL gaveUp;            // the separator fell short for 8 s: the song plays as it is until another is set or it is switched on again
-    BOOL formatRefused;     // Spotify's sound is in a format karaoke does not take
-    BOOL silentHere;        // Spotify says it plays, but nothing has come through here for 3 s: another device plays it
+    bool mixing;            // the level is heard now
+    bool gaveUp;            // the separator fell short for 8 s: the song plays as it is until another is set or it is switched on again
+    bool formatRefused;     // Spotify's sound is in a format karaoke does not take
+    bool silentHere;        // Spotify says it plays, but nothing has come through here for 3 s: another device plays it
     double lead;            // seconds held ahead of what plays
     double averageMS;       // a two second window's separation; one is due every 1750 ms
     unsigned long long windows, failures;

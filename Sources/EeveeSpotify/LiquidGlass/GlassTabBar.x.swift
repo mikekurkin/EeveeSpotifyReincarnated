@@ -397,21 +397,35 @@ struct CustomTabsGroup: HookGroup {}
 enum CustomTabs {
     static weak var dispatcher: NSObject?
     fileprivate(set) static var available = false
+    private static var hooked = false
     private(set) static var selectedKey: String?
     private static weak var page: UIViewController?
     private static var watch: Timer?
     private static let navigateShort = NSSelectorFromString("navigateToURI:options:interactionID:")
     private static let navigateFull = NSSelectorFromString("navigateToURI:options:reason:completionHandler:resultHandler:")
 
-    // Spotify's own link dispatcher keeps the URI in-app; the system route would ask to open the other Spotify install.
+    /// Watches for Spotify's link dispatcher, which karaoke opens pages with too. Whether this Spotify has it.
+    @discardableResult static func hookDispatcher() -> Bool {
+        guard !hooked else { return true }
+        guard NSClassFromString(LinkDispatcherHook.targetName) != nil else { return false }
+        CustomTabsGroup().activate()
+        hooked = true
+        return true
+    }
+
     static func open(_ tab: CustomTab) {
+        if navigate(to: tab) { select(tab) }
+    }
+
+    // Spotify's own link dispatcher keeps the URI in-app; the system route would ask to open the other Spotify install.
+    @discardableResult static func navigate(to tab: CustomTab) -> Bool {
         guard let url = URL(string: tab.uri) else {
             eeveeLog("[EeveeSpotify][CustomTabs] '%@' has an invalid URI %@", tab.title, tab.uri)
-            return
+            return false
         }
         guard let dispatcher else {
             eeveeLog("[EeveeSpotify][CustomTabs] '%@' not opened: link dispatcher not captured yet", tab.title)
-            return
+            return false
         }
         if dispatcher.responds(to: navigateShort) {
             typealias Navigate = @convention(c) (NSObject, Selector, NSURL, Int64, AnyObject?) -> Void
@@ -436,15 +450,15 @@ enum CustomTabs {
             }()
             guard let reason else {
                 eeveeLog("[EeveeSpotify][CustomTabs] '%@' not opened: navigation reason could not be created", tab.title)
-                return
+                return false
             }
             typealias Navigate = @convention(c) (NSObject, Selector, NSURL, Int64, AnyObject?, AnyObject?, AnyObject?) -> Void
             unsafeBitCast(dispatcher.method(for: navigateFull), to: Navigate.self)(dispatcher, navigateFull, url as NSURL, 0, reason, nil, nil)
         } else {
             eeveeLog("[EeveeSpotify][CustomTabs] '%@' not opened: link dispatcher has no known navigation method", tab.title)
-            return
+            return false
         }
-        select(tab)
+        return true
     }
 
     // The page is pushed on the current Spotify tab, so the custom tab stays selected only while that page is on screen.
@@ -525,11 +539,8 @@ func activateGlassCustomTabs() {
     guard glass.enabled, glass.tabBar, count > 0 else { return }
     guard #available(iOS 26.0, *) else { return }
     let start = CFAbsoluteTimeGetCurrent()
-    let found = NSClassFromString(LinkDispatcherHook.targetName) != nil
-    if found {
-        CustomTabsGroup().activate()
-        CustomTabs.available = true
-    }
+    let found = CustomTabs.hookDispatcher()
+    CustomTabs.available = found
     eeveeLog("[EeveeSpotify][CustomTabs] %d tabs, link dispatcher %@ (%.2f ms)", count, found ? "hooked" : "MISSING, custom tabs hidden",
              (CFAbsoluteTimeGetCurrent() - start) * 1000)
 }

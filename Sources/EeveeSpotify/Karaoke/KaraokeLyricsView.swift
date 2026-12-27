@@ -2,13 +2,21 @@ import SwiftUI
 
 @available(iOS 15.0, *)
 struct KaraokeLyricsView: View {
-    var onDismiss: () -> Void
+    /// With karaoke's controls under the lyrics, the screen is of use without any.
+    let showsControls: Bool
+    let onDismiss: () -> Void
+    let onMinimize: ((() -> Void)?) -> Void
+    let onEnd: () -> Void
     @StateObject private var model: KaraokeLyricsViewModel
     private let options = UserDefaults.karaokeOptions
 
-    init(trackId: String?, lyrics: KaraokeLyricsDto, onDismiss: @escaping () -> Void) {
+    init(trackId: String?, lyrics: KaraokeLyricsDto?, showsControls: Bool, onDismiss: @escaping () -> Void,
+         onMinimize: @escaping ((() -> Void)?) -> Void, onEnd: @escaping () -> Void) {
+        self.showsControls = showsControls
         self.onDismiss = onDismiss
-        _model = StateObject(wrappedValue: KaraokeLyricsViewModel(trackId: trackId, lyrics: lyrics, onNoLyrics: onDismiss))
+        self.onMinimize = onMinimize
+        self.onEnd = onEnd
+        _model = StateObject(wrappedValue: KaraokeLyricsViewModel(trackId: trackId, lyrics: lyrics, onNoLyrics: showsControls ? nil : onDismiss))
     }
 
     var body: some View {
@@ -19,7 +27,16 @@ struct KaraokeLyricsView: View {
                 } else {
                     KaraokeBackgroundView()
                 }
-                if let lyrics = model.lyrics {
+                if #available(iOS 16.0, *), showsControls {
+                    VStack(spacing: 0) {
+                        lyricsOrNote(screenWidth: geo.size.width)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            // Lines fade out into the controls.
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                                                 startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+                        KaraokeControlsView(minimize: onMinimize, end: onEnd)
+                    }
+                } else if let lyrics = model.lyrics {
                     content(lyrics: lyrics, layouts: model.layouts, screenWidth: geo.size.width)
                         // A new song starts from its own scroll position and state.
                         .id(model.trackId)
@@ -30,9 +47,29 @@ struct KaraokeLyricsView: View {
         .preferredColorScheme(.dark)
     }
 
+    @ViewBuilder private func lyricsOrNote(screenWidth: CGFloat) -> some View {
+        if let lyrics = model.lyrics {
+            content(lyrics: lyrics, layouts: model.layouts, screenWidth: screenWidth)
+                .id(model.trackId)
+        } else if model.hasNone {
+            VStack(spacing: 12) {
+                Image(systemName: "text.bubble").font(.system(size: 34)).accessibilityHidden(true)
+                Text(noLyricsText).font(.headline).multilineTextAlignment(.center)
+            }
+            .foregroundColor(.white.opacity(0.7))
+            .padding(.horizontal, 40)
+        } else {
+            ProgressView().tint(.white).accessibilityLabel("karaoke_lyrics_loading".localized)
+        }
+    }
+
+    private var noLyricsText: String {
+        options.enabled && UserDefaults.lyricsSource.supportsCustomLyricsView ? "karaoke_no_lyrics".localized : "karaoke_no_lyrics_source".localized
+    }
+
     private func content(lyrics: KaraokeLyricsDto, layouts: [KaraokeLineLayout], screenWidth: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
-            let currentMs = KaraokePlaybackTracker.shared.currentPositionMs()
+            let currentMs = KaraokePlaybackTracker.shared.heardPositionMs()
 
             KaraokeScrollingLines(
                 lyrics: lyrics,
@@ -71,6 +108,8 @@ struct KaraokeLyricsView: View {
                 .padding(14)
                 .background(closeButtonBackground)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel((showsControls ? "karaoke_minimize" : "karaoke_close").localized)
         .padding(.top, 50)
         .padding(.trailing, 20)
     }
@@ -86,6 +125,7 @@ private struct KaraokeScrollingLines: View {
     let screenWidth: CGFloat
 
     private let horizontalPadding: CGFloat = 24
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let alignment = options.textAlignment.horizontalAlignment
@@ -123,7 +163,7 @@ private struct KaraokeScrollingLines: View {
             .onChange(of: activeLineIndex) { newIndex in
                 guard let newIndex = newIndex, newIndex < lyrics.lines.count else { return }
                 // Single-curve stand-in for SpicyLyrics' overshoot scroll.
-                withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
+                withAnimation(reduceMotion ? nil : .timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
                     proxy.scrollTo(newIndex, anchor: .center)
                 }
             }

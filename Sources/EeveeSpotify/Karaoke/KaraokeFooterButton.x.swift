@@ -30,7 +30,11 @@ enum KaraokeFooterButton {
             config = .plain()
             config.background.backgroundColor = UIColor(white: 1, alpha: 0.15)
         }
-        config.title = "karaoke_word_synced_button".localized
+        config.title = (KaraokeFeature.isOn ? "karaoke" : "karaoke_word_synced_button").localized
+        if KaraokeFeature.isOn {
+            config.image = UIImage(systemName: "music.mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+            config.imagePadding = 5
+        }
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
             var attributes = $0
             attributes.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -66,13 +70,19 @@ enum KaraokeFooterButton {
         update()
     }
 
+    /// The player is up, with the button in it.
+    static var isOnScreen: Bool {
+        guard let window = button.window, !button.isHidden, !KaraokeOverlayPresenter.isPresented else { return false }
+        return window.bounds.contains(button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: window))
+    }
+
     private static func update() {
         button.isHidden = !KaraokeOverlayPresenter.isAvailableForCurrentTrack()
     }
 }
 
 func activateKaraokeFooterButton() {
-    guard #available(iOS 15.0, *), UserDefaults.lyricsSource.supportsCustomLyricsView else { return }
+    guard #available(iOS 15.0, *), UserDefaults.lyricsSource.supportsCustomLyricsView || KaraokeFeature.isOn else { return }
     let start = CFAbsoluteTimeGetCurrent()
     guard NSClassFromString(KaraokeFooterUnitHook.targetName) != nil else {
         eeveeLog("[EeveeSpotify][Karaoke] Footer button skipped: footer unit missing")

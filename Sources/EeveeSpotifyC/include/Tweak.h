@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "EeveeEqualizer.h"
+#import "EeveeKaraoke.h"
 #import "EeveeSpeedPitch.h"
 
 NS_ASSUME_NONNULL_BEGIN
