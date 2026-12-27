@@ -1,11 +1,14 @@
-// keeps Spotify's progress bar and lyrics in step with the speed (README.md, the progress bar). every Spotify
+// keeps Spotify's progress bar and lyrics in step with the speed (README.md, the progress bar), and with what karaoke
+// holds ahead of what is heard (../Karaoke/README.md). every Spotify
 // name the feature uses is here; a hook group only goes in when its methods exist.
 %config(generator=internal);
 
+#import <MediaPlayer/MediaPlayer.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <os/lock.h>
 #import <stdatomic.h>
+#import "../Karaoke/KaraokeStage.h"
 #import "SpeedPitchPrivate.h"
 
 // only what this file reads; the names are Spotify's.
@@ -18,6 +21,7 @@
 @property (nonatomic, readonly) BOOL isPaused;
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readonly) double position;
+@property (nonatomic, readonly) double positionAsOfTimestamp;   // not on every version
 @property (nonatomic, readonly) NSDate *timestamp;
 @property (nonatomic, readonly) double playbackSpeed;
 @end
@@ -27,14 +31,16 @@ static SPTPlayerState *sg_playerState;
 
 // Spotify's own answer in the last -position on this thread, before ours replaced it.
 static _Thread_local double sg_spotifyPosition;
+// and where it is heard, below 0 while karaoke still holds the end of the song before.
+static _Thread_local double sg_heardPosition;
 
 // our clock: `on` while it counts, from `position` when SpeedPitchEnginePlayedSeconds() was `played`, at `rate`
-// (Spotify's own speed). `armed` starts it at the first report from `notBefore`; `away` after the music
+// (Spotify's own speed), with karaoke holding `lead` seconds ahead. `armed` starts it at the first report from `notBefore`; `away` after the music
 // played elsewhere.
 static struct {
     BOOL on, armed, away;
     CFAbsoluteTime notBefore;
-    double position, played, rate;
+    double position, played, rate, lead;
 } sg_clock;
 
 // Spotify playing this long with nothing through the engine: the music is elsewhere (Connect, or Spotify's
@@ -109,6 +115,7 @@ static void noteState(id state) {
         BOOL counting = sg_clock.on;
         os_unfair_lock_unlock(&sg_clockLock);
         if (playing && stalled && (counting || SpeedPitchEngineSpeed() != 1)) rearmClock();
+        KaraokeNoteState(playerState);
     };
     if (NSThread.isMainThread) note();
     else dispatch_async(dispatch_get_main_queue(), note);
@@ -144,7 +151,8 @@ static EeveeSpeedPitchObserver *sg_observer;
     sg_correcting = YES;
     double position = %orig;
     sg_correcting = NO;
-    sg_spotifyPosition = position;
+    sg_spotifyPosition = sg_heardPosition = position;
+    BOOL ahead = KaraokeInUse();
     if (position < 0) return position;
     BOOL counting = sg_clock.on || sg_clock.armed;
     NSString *track = counting ? trackOf(self) : nil;
@@ -154,6 +162,8 @@ static EeveeSpeedPitchObserver *sg_observer;
     BOOL here = playsHere();
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent(), stamp = self.timestamp.timeIntervalSinceReferenceDate;
     double speed = self.isPaused ? 0 : self.playbackSpeed, asOf = position - (now - stamp) * speed;
+    // read before the lock: what karaoke held when Spotify counted this, and what it holds now.
+    double lead = ahead ? KaraokeLeadFor(stamp, asOf, speed, self.isPaused) : 0, held = ahead ? KaraokeHeldLead() : 0;
     os_unfair_lock_lock(&sg_clockLock);
     BOOL seeked = NO;
     if (stamp > sg_lastReport.stamp) {
@@ -171,8 +181,8 @@ static EeveeSpeedPitchObserver *sg_observer;
     BOOL back = !sg_clock.away || SpeedPitchEngineSecondsSincePlayed() < 1;
     if (!sg_clock.on && sg_clock.armed && here && back && track && stamp >= sg_clock.notBefore) {
         // back from elsewhere: from where Spotify's clock had it.
-        double from = !sg_clock.away ? position : asOf + (self.isPaused ? 0 : (now - stamp) * native);
-        sg_clock = (typeof(sg_clock)){.on = YES, .position = from, .played = played, .rate = native > 0 ? native : 1};
+        double from = !sg_clock.away ? position - lead : asOf + (self.isPaused ? 0 : (now - stamp) * native);
+        sg_clock = (typeof(sg_clock)){.on = YES, .position = from, .played = played, .rate = native > 0 ? native : 1, .lead = held};
         sg_clockTrack = track;
     }
     if (sg_clock.on) {
@@ -182,14 +192,51 @@ static EeveeSpeedPitchObserver *sg_observer;
             sg_clock.played = played;
             sg_clock.rate = native;
         }
-        // while paused too: Spotify's paused report is just as far behind.
-        position = sg_clock.position + (played - sg_clock.played) * sg_clock.rate;
+        // while paused too: Spotify's paused report is just as far behind. what karaoke holds was handed over and not heard.
+        position = sg_clock.position + (played - sg_clock.played) * sg_clock.rate - (held - sg_clock.lead);
+    } else {
+        position -= lead;
     }
     os_unfair_lock_unlock(&sg_clockLock);
+    sg_heardPosition = position;
+    // a song reached as the last one's end still plays holds at 0 until its first frame does.
+    if (ahead) position = fmax(0, position);
     if (seekedAway) SPLog(@"Spotify moved to %.1f s without a seek here; the clock starts over", asOf);
     if (wentAway) SPLog(@"Spotify plays, but nothing has come through the engine for %.0f s (Connect, or Spotify's own connection): Spotify's clock until it does",
                         kAwayAfter);
     return position;
+}
+%end
+%end
+
+// a paused state is read by this one. -position asks it too, and takes the lead off itself.
+%group EeveeKaraokeClock
+%hook SPTPlayerState
+- (double)positionAsOfTimestamp {
+    double position = %orig;
+    if (sg_correcting || position < 0 || !KaraokeInUse()) return position;
+    double speed = self.isPaused ? 0 : self.playbackSpeed;
+    return fmax(0, position - KaraokeLeadFor(self.timestamp.timeIntervalSinceReferenceDate, position, speed, self.isPaused));
+}
+%end
+%end
+
+// the lock screen's elapsed time. which of the player's getters Spotify's code reads for it is not known, so it is moved
+// only when it is nearer Spotify's own count than the heard one.
+%group EeveeKaraokeNowPlaying
+%hook MPNowPlayingInfoCenter
+- (void)setNowPlayingInfo:(NSDictionary *)info {
+    NSNumber *elapsed = info[MPNowPlayingInfoPropertyElapsedPlaybackTime];
+    if (KaraokeInUse() && sg_playerState && [elapsed isKindOfClass:NSNumber.class]) {
+        double raw = SpeedPitchClockRawPosition(sg_playerState, NULL), heard = SpeedPitchClockHeardPosition(sg_playerState), at = elapsed.doubleValue;
+        if (raw - heard > 0.05 && fabs(at - raw) < fabs(at - heard)) {
+            NSMutableDictionary *moved = [info mutableCopy];
+            moved[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(fmax(0, at - (raw - heard)));
+            %orig(moved);
+            return;
+        }
+    }
+    %orig;
 }
 %end
 %end
@@ -217,21 +264,25 @@ static EeveeSpeedPitchObserver *sg_observer;
 %group EeveeSpeedPitchHandBack
 %hook SPTEsperantoPlayer
 - (id)seekTo:(double)position relative:(long long)relative options:(id)options creatorTimestampPositionMs:(double)creator {
+    KaraokeCommanded(relative == 0 ? position : -1);
     handBack();
     return %orig;
 }
 
 - (id)skipToNextTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    KaraokeCommanded(0);
     handBack();
     return %orig;
 }
 
 - (id)skipToPreviousTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    KaraokeCommanded(0);
     handBack();
     return %orig;
 }
 
 - (id)stop {
+    KaraokeStopped();
     handBack();
     return %orig;
 }
@@ -253,6 +304,28 @@ static BOOL hasMethods(NSString *className, NSArray<NSString *> *selectors) {
     return all;
 }
 
+static BOOL sg_hooked;
+
+BOOL SpeedPitchClockHooked(void) {
+    return sg_hooked;
+}
+
+double SpeedPitchClockRawPosition(id state, double *asOf) {
+    SPTPlayerState *playerState = state;
+    sg_correcting = YES;
+    double position = playerState.position;
+    double speed = playerState.isPaused ? 0 : playerState.playbackSpeed;
+    sg_correcting = NO;
+    if (asOf) *asOf = position - (CFAbsoluteTimeGetCurrent() - playerState.timestamp.timeIntervalSinceReferenceDate) * speed;
+    return position;
+}
+
+double SpeedPitchClockHeardPosition(id state) {
+    sg_heardPosition = -1;
+    [(SPTPlayerState *)state position];
+    return sg_heardPosition;
+}
+
 BOOL SpeedPitchClockInstall(void) {
     BOOL hooked = hasMethods(@"SPTPlayerState", @[@"playbackSpeed", @"position", @"timestamp", @"track", @"isPaused", @"isPlaying"]);
     // braces around each %init: it expands to a block, and the `;` after it would end an if before its else.
@@ -260,6 +333,13 @@ BOOL SpeedPitchClockInstall(void) {
         %init(EeveeSpeedPitchClock);
     } else {
         SPLog(@"Spotify's clock cannot follow the speed, so speed is off");
+    }
+    sg_hooked = hooked;
+    if (hooked && hasMethods(@"SPTPlayerState", @[@"positionAsOfTimestamp"])) {
+        %init(EeveeKaraokeClock);
+    }
+    if (hooked) {
+        %init(EeveeKaraokeNowPlaying);
     }
     NSString *player = @"SPTEsperantoPlayer";
     if (hasMethods(player, @[@"addPlayerObserver:"])) {
@@ -275,14 +355,14 @@ BOOL SpeedPitchClockInstall(void) {
 void SpeedPitchClockSpeedWillChange(float from, float to) {
     // Spotify's count is still right before the speed leaves 1x, so our clock starts from it.
     SPTPlayerState *state = sg_playerState;
-    sg_spotifyPosition = -1;
+    sg_spotifyPosition = sg_heardPosition = -1;
     [state position];
-    double position = sg_spotifyPosition, native = state ? nativeSpeed(state) : 1;
+    double position = sg_spotifyPosition, heard = sg_heardPosition, native = state ? nativeSpeed(state) : 1;
     NSString *track = state ? trackOf(state) : nil;
     os_unfair_lock_lock(&sg_clockLock);
     if (!sg_clock.on && !sg_clock.armed && to != 1) {
         if (track && position >= 0) {
-            sg_clock = (typeof(sg_clock)){.on = YES, .position = position, .played = SpeedPitchEnginePlayedSeconds(), .rate = native > 0 ? native : 1};
+            sg_clock = (typeof(sg_clock)){.on = YES, .position = heard, .played = SpeedPitchEnginePlayedSeconds(), .rate = native > 0 ? native : 1, .lead = KaraokeHeldLead()};
             sg_clockTrack = track;
         } else {
             // no report yet: the next one starts it.

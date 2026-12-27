@@ -6,6 +6,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "../Equalizer/Equalizer.h"
+#import "../Karaoke/KaraokeStage.h"
 #import "Rebind.h"
 #import "SpeedPitchPrivate.h"
 #import "TimePitch.h"
@@ -92,14 +93,16 @@ static void silence(AudioBufferList *data) {
 }
 
 // the mixer's next `frames` frames, in chunks of its largest slice at most, on a sample time of the output's
-// own: an AU renders a time it has seen from cache.
-static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStamp *outputTime, UInt32 frames, AudioBufferList *data) {
+// own: an AU renders a time it has seen from cache. with `sounding` it stops at the first chunk marked silent, sound
+// Spotify has not decoded yet, leaves the rest silent and sets the frames before it.
+static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStamp *outputTime, UInt32 frames, AudioBufferList *data, UInt32 *sounding) {
     enum { kMaxBuffers = 8 };
     UInt32 chunk = atomic_load_explicit(&output->chunk, memory_order_relaxed);
     if (data->mNumberBuffers > kMaxBuffers) chunk = frames;
     for (UInt32 b = 0; b < data->mNumberBuffers; b++) if (!data->mBuffers[b].mData) chunk = frames;
     UInt32 bytesPerFrame[kMaxBuffers];
     for (UInt32 b = 0; b < data->mNumberBuffers && b < kMaxBuffers; b++) bytesPerFrame[b] = data->mBuffers[b].mDataByteSize / frames;
+    if (sounding) *sounding = frames;
 
     for (UInt32 done = 0; done < frames;) {
         UInt32 count = MIN(chunk, frames - done);
@@ -120,6 +123,13 @@ static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStam
         OSStatus status = AudioUnitRender(source, &flags, &time, output->sourceBus, count, target);
         output->sourceTime += count;
         if (status != noErr) return status;
+        if (sounding && (flags & kAudioUnitRenderAction_OutputIsSilence)) {
+            *sounding = done;
+            for (UInt32 b = 0; b < data->mNumberBuffers && b < kMaxBuffers; b++) {
+                if (data->mBuffers[b].mData) memset((char *)data->mBuffers[b].mData + done * bytesPerFrame[b], 0, (frames - done) * bytesPerFrame[b]);
+            }
+            return noErr;
+        }
         // a buffer marked silent may still hold what was in it before; nothing after this reads the mark.
         if (flags & kAudioUnitRenderAction_OutputIsSilence) {
             silence(target);
@@ -131,6 +141,23 @@ static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStam
         done += count;
     }
     return noErr;
+}
+
+typedef struct {
+    Output *output;
+    AudioUnit source;
+    const AudioTimeStamp *time;
+} Mixer;
+
+static OSStatus pullMixer(void *context, UInt32 frames, AudioBufferList *data, UInt32 *sounding) {
+    Mixer *mixer = context;
+    return pullSource(mixer->output, mixer->source, mixer->time, frames, data, sounding);
+}
+
+// the music's mixer through karaoke, which reads it ahead while it is on (../Karaoke).
+static OSStatus pullMusic(Output *output, AudioUnit source, const AudioTimeStamp *time, UInt32 frames, AudioBufferList *data) {
+    Mixer mixer = {output, source, time};
+    return KaraokeStageRender(output, rateOf(&output->client), frames, data, pullMixer, &mixer);
 }
 
 // whether the time-pitch unit pulled the mixer during the render under way. the music's render thread only.
@@ -146,7 +173,7 @@ static OSStatus pullForUnit(void *context, UInt32 frames, AudioBufferList *data)
         silence(data);
         return noErr;
     }
-    return pullSource(output, source, NULL, frames, data);
+    return pullMusic(output, source, NULL, frames, data);
 }
 
 static BOOL fitsUnit(const AudioBufferList *data, UInt32 frames, EeveeTimePitch *unit) {
@@ -169,7 +196,7 @@ static OSStatus feed(void *refCon, AudioUnitRenderActionFlags *flags, const Audi
         *flags |= kAudioUnitRenderAction_OutputIsSilence;
     } else if (output != music()) {
         // another chain plays as Spotify made it.
-        status = pullSource(output, source, timestamp, frames, data);
+        status = pullSource(output, source, timestamp, frames, data, NULL);
     } else {
         EeveeTimePitch *unit = atomic_load(&sg_pull);
         // a unit made for another rate passes the sound as it is, until the main thread makes one for the new rate.
@@ -182,7 +209,7 @@ static OSStatus feed(void *refCon, AudioUnitRenderActionFlags *flags, const Audi
             *flags |= kAudioUnitRenderAction_OutputIsSilence;
             status = noErr;
         } else if (status != noErr) {
-            status = pullSource(output, source, timestamp, frames, data);
+            status = pullMusic(output, source, timestamp, frames, data);
         }
     }
     atomic_store(&output->busy, false);

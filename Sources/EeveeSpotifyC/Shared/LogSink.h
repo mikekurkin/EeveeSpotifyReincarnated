@@ -5,6 +5,7 @@
 typedef NS_ENUM(NSInteger, EeveeLogFeature) {
     EeveeLogSpeedPitch,
     EeveeLogEqualizer,
+    EeveeLogKaraoke,
 };
 
 void EeveeLogSinkSet(EeveeLogFeature feature, void (^sink)(NSString *message));

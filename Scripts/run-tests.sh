@@ -101,6 +101,12 @@ for main_swift in Tests/*/main.swift; do
     "$bin_path"
 done
 
+echo "==> Compiling and running the karaoke engine test..."
+karaoke=Sources/EeveeSpotifyC
+clang -fobjc-arc -O1 -I"$karaoke/include" -I"$karaoke/Karaoke" Tests/KaraokeEngine/main.m "$karaoke/Karaoke/KaraokeEngine.m" \
+    -framework Foundation -framework AVFoundation -framework Accelerate -framework CoreML -o "$TMP_DIR/KaraokeEngine"
+"$TMP_DIR/KaraokeEngine"
+
 if [ -f "patched.ipa" ]; then
     echo "==> [3/3] Running offline Oracle IPA audit against patched.ipa..."
     python3 Scripts/oracle-audit-ipa.py "$@" patched.ipa

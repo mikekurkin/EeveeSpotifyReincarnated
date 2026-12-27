@@ -1,0 +1,72 @@
+# Karaoke
+
+Takes the vocals out of what Spotify plays, as it plays, or leaves them alone. Works on Spotify's own audio, so on
+every song, local files included.
+
+Based on the karaoke feature of [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine) (GPL-3.0, as is this project) as
+of commit `452cc1d`: the engine, the STFT around the models, the lead's part in Spotify's clock, and the models'
+Core ML versions. Thanks to its authors. Vitrine's 3D stage, separate instruments, duets and cache of songs were not
+brought over. It is maintained here on its own from that point.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `../include/EeveeKaraoke.h` | The API the Swift side calls, and the protocol every separator follows |
+| `KaraokeEngine.h/.m` | Reads Spotify's sound ahead, has it separated on a worker thread, and plays it with the vocals turned down |
+| `KaraokeStage.h/.m` | The engine on Spotify's sound: seeks, skips, track changes, the end of the queue, and the clock's correction |
+| `KaraokeVoiceModel.m` | The downloaded voice models (RoFormer, Light, SCNet) through Core ML |
+| `KaraokeAppleUnit.m` | Apple's own voice isolation, with nothing to download |
+
+`../SpeedPitch/SpeedPitchEngine.m` hands the music to `KaraokeStageRender`, before speed and pitch, and
+`../SpeedPitch/SpeedPitchClock.x` has every Spotify name this needs. The Swift side is in
+`Sources/EeveeSpotify/Karaoke/`.
+
+## How it works
+
+A model takes two seconds of a song at a time and needs up to a second for it, so it cannot run as the sound plays.
+The engine pulls Spotify's mixer up to twice as fast as it plays until it holds about three and a half seconds (the
+lead), and separates that ahead of the speaker. Until the vocals of a part are in, it plays as Spotify made it.
+
+Spotify's clock counts what its decoder handed over, which is the lead ahead of what is heard. `position` and
+`positionAsOfTimestamp` are corrected for it, so the progress bar, the lyrics and the lock screen follow what is heard.
+
+- A seek or a skip drops the lead, and nothing is read ahead until Spotify is there.
+- The next song of the queue is read ahead like any other sound, so its first seconds have no vocals either.
+- On the queue's last song the lead plays out a second before the end, where Spotify may stop its output.
+- Switched off, the lead plays out at half the speed it was built, with nothing of the song skipped.
+- A model that falls 8 seconds behind is given up on and the song plays as it is.
+
+Spotify's sound has to be float, stereo, one buffer a channel, at 44.1 or 48 kHz. At 48 kHz each window is converted for
+the model and its vocals back.
+
+## Models
+
+Measured on the 50 seven-second clips of MUSDB18, the music that is left against the real one (higher is better), and
+how loud the vocals still are in it (lower is better), both medians:
+
+| Model | Size | Music | Vocals left |
+|---|---|---|---|
+| RoFormer | 210 MB | 16.0 dB | −22.7 dB |
+| Light | 31 MB | 15.3 dB | −22.1 dB |
+| SCNet | 22 MB | 14.3 dB | −18.9 dB |
+| Apple's unit, high quality | none | 9.6 dB | −9.4 dB |
+| Apple's unit, standard | none | 6.4 dB | −1.6 dB |
+| the song as it is | | 4.6 dB | 0 dB |
+
+The RoFormer is [KimberleyJensen's vocal checkpoint](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model)
+(MIT), and SCNet is [starrytong's](https://github.com/starrytong/SCNet) (MIT). They are not part of this project: the app
+downloads them from [Vitrine's page on Hugging Face](https://huggingface.co/My-Name-Is-Jeff/vitrine-sing) when asked to,
+and checks them against sizes and checksums kept in the code.
+
+## Testing
+
+`Scripts/run-tests.sh` runs `Tests/KaraokeEngine` on the Mac: the engine against a mixer and a separator that are known
+exactly, so every frame it plays is checked.
+
+On the iPhone, turn on debug logging and look for `[Karaoke]` lines. Every 30 seconds while it is on, one says how long
+a window takes (1750 ms keeps up), what is held, and where Spotify and the listener are in the song. Then check:
+
+- the lyrics and the progress bar through a whole song, a seek, a skip, a pause, and into the next song
+- pitch and speed changed while it is on
+- AirPods and Bluetooth, a call or Siri, and moving playback to another device and back

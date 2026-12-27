@@ -1,9 +1,9 @@
 #import "LogSink.h"
 #import <os/lock.h>
 
-enum { kFeatures = EeveeLogEqualizer + 1 };
+enum { kFeatures = EeveeLogKaraoke + 1 };
 
-static NSString *const kPrefixes[kFeatures] = {@"[EeveeSpotify][SpeedPitch]", @"[EeveeSpotify][Equalizer]"};
+static NSString *const kPrefixes[kFeatures] = {@"[EeveeSpotify][SpeedPitch]", @"[EeveeSpotify][Equalizer]", @"[EeveeSpotify][Karaoke]"};
 static void (^sg_sinks[kFeatures])(NSString *);
 static os_unfair_lock sg_lock = OS_UNFAIR_LOCK_INIT;
 

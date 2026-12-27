@@ -37,5 +37,6 @@ void SpeedPitchMixerLimitSetSpeed(float speed);   // main thread
 
 // whether Spotify's clock can follow the speed; speed stays off without it.
 BOOL SpeedPitchClockInstall(void);
+BOOL SpeedPitchClockHooked(void);
 // main thread, before the engine's speed changes.
 void SpeedPitchClockSpeedWillChange(float from, float to);
