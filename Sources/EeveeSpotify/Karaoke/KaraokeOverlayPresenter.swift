@@ -53,7 +53,7 @@ final class KaraokeOverlayPresenter {
         isPresented = true
         screen = hosting
         if karaoke, #available(iOS 16.0, *) {
-            KaraokePill.shared.hide()
+            KaraokeReturnButton.shared.hide()
             KaraokeSession.shared.begin()
             idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
             UIApplication.shared.isIdleTimerDisabled = true
@@ -63,13 +63,13 @@ final class KaraokeOverlayPresenter {
 
     private static weak var screen: UIViewController?
 
-    /// Closes the screen. Karaoke goes on behind a pill that brings it back, unless it is `ending`.
+    /// Closes the screen. Karaoke goes on behind a button that brings it back, unless it is `ending`.
     private static func close(ending: Bool, then: (() -> Void)?) {
         guard isPresented else { return }
         isPresented = false
         if #available(iOS 16.0, *), KaraokeSession.shared.isActive {
             UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
-            if ending { KaraokeSession.shared.end() } else { KaraokePill.shared.show() }
+            if ending { KaraokeSession.shared.end() } else { KaraokeReturnButton.shared.show() }
         }
         // From the one under it, so that a sheet on top of the screen goes with it.
         (screen?.presentingViewController ?? topVC())?.dismiss(animated: true, completion: then)

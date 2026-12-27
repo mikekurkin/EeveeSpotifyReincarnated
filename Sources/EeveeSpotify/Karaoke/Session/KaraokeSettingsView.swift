@@ -47,7 +47,7 @@ struct KaraokeSettingsView: View {
                 if new.enabled { KaraokeFeature.activate() }
                 if #available(iOS 16.0, *), !new.enabled {
                     KaraokeSession.shared.end()
-                    KaraokePill.shared.hide()
+                    KaraokeReturnButton.shared.hide()
                 }
                 KaraokeLyricsStore.shared.notify()
             }

@@ -30,6 +30,13 @@ final class KaraokeGestureTrigger: NSObject {
         }
     }
 
+    /// Where Spotify's now playing bar is, if it is there.
+    func barFrame(in window: UIView) -> CGRect? {
+        guard let bar, bar.window === window, !bar.isHidden else { return nil }
+        let frame = bar.convert(bar.bounds, to: window)
+        return frame.height > 0 && frame.minY > window.bounds.midY && frame.minY < window.bounds.maxY ? frame : nil
+    }
+
     @objc private func handleLongPress(_ sender: UILongPressGestureRecognizer) {
         guard sender.state == .began, KaraokeOverlayPresenter.isAvailableForCurrentTrack() else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()

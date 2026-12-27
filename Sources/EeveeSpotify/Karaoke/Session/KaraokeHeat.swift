@@ -11,6 +11,8 @@ final class KaraokeHeat {
     private static let reportEvery = 15.0
     // shorter ones tell nothing, and are only counted into the totals.
     private static let shortestStretch = 10.0
+    // Spotify's launch and karaoke's start are no measure of what no model takes, and neither is a short while.
+    private static let settling = 20.0, shortestBase = 60.0
 
     private struct Reading {
         var at = CFAbsoluteTimeGetCurrent()
@@ -41,8 +43,15 @@ final class KaraokeHeat {
         }
     }
 
+    /// Spotify's own work is far less when it is not on the screen, so a model is compared with none in the same place.
+    private struct Work: Hashable {
+        let model: String, place: String
+        var text: String { model + place }
+        var base: Work { Work(model: KaraokeHeat.noModel, place: place) }
+    }
+
     private struct Stretch {
-        let work: String, since: Double, level: String, battery: String
+        let work: Work, since: Double, level: String, battery: String
         var use = Use()
     }
 
@@ -54,7 +63,8 @@ final class KaraokeHeat {
     private var stretch: Stretch?
     private var toldLevel = ""
     // by what ran, since Spotify was launched, so that models tried one after another can be compared.
-    private var totals: [String: Use] = [:]
+    private var totals: [Work: Use] = [:]
+    private var beganAt = 0.0
 
     /// iOS slows the iPhone down.
     var isHot: Bool { state.rawValue >= ProcessInfo.ThermalState.serious.rawValue }
@@ -67,6 +77,7 @@ final class KaraokeHeat {
         state = ProcessInfo.processInfo.thermalState
         plugged = UIDevice.current.batteryState
         last = Reading()
+        beganAt = last.at
         recent = Use()
         log("karaoke begins at \(level), \(battery), \(conditions)")
     }
@@ -82,19 +93,20 @@ final class KaraokeHeat {
         state = ProcessInfo.processInfo.thermalState
     }
 
-    /// `work`: what runs from now on.
-    func note(_ work: String) {
+    /// `model`: what runs from now on.
+    func note(_ model: String) {
+        let work = Work(model: model, place: place)
         let charge = UIDevice.current.batteryState
         let levelNow = level
         let moved = stretch != nil && levelNow != toldLevel
         let starts = stretch?.work != work
         guard starts || moved || charge != plugged || CFAbsoluteTimeGetCurrent() - last.at >= Self.reportEvery else { return }
         measure()
-        if moved, let stretch { log("\(toldLevel) to \(levelNow) after \(Self.minutes(since: stretch.since)) of \(stretch.work)") }
+        if moved, let stretch { log("\(toldLevel) to \(levelNow) after \(Self.minutes(since: stretch.since)) of \(stretch.work.text)") }
         toldLevel = levelNow
         plugged = charge
         if let stretch, recent.seconds > 1 {
-            log("\(stretch.work) for \(Self.minutes(since: stretch.since)), at \(levelNow); last \(Int(recent.seconds.rounded())) s: \(recent.text()); \(battery), \(conditions)")
+            log("\(stretch.work.text) for \(Self.minutes(since: stretch.since)), at \(levelNow); last \(Int(recent.seconds.rounded())) s: \(recent.text()); \(battery), \(conditions)")
         }
         recent = Use()
         if starts {
@@ -110,7 +122,7 @@ final class KaraokeHeat {
         recent.add(from: last, to: now)
         if let work = stretch?.work {
             stretch?.use.add(from: last, to: now)
-            totals[work, default: Use()].add(from: last, to: now)
+            if work.model != Self.noModel || last.at - beganAt >= Self.settling { totals[work, default: Use()].add(from: last, to: now) }
         }
         last = now
     }
@@ -119,12 +131,23 @@ final class KaraokeHeat {
         guard let stretch else { return }
         self.stretch = nil
         guard stretch.use.seconds >= Self.shortestStretch else { return }
-        log("\(stretch.work) ran \(Self.minutes(since: stretch.since)): \(stretch.use.text(over: stretch.work == Self.noModel ? nil : totals[Self.noModel])); \(stretch.level) to \(level); \(stretch.battery) to \(battery)")
-        let table = totals.filter { $0.value.seconds >= Self.shortestStretch }.sorted { $0.key < $1.key }
+        log("\(stretch.work.text) ran \(Self.minutes(since: stretch.since)): \(stretch.use.text(over: base(of: stretch.work))); \(stretch.level) to \(level); \(stretch.battery) to \(battery)")
+        let table = totals.filter { $0.value.seconds >= Self.shortestStretch }.sorted { $0.key.text < $1.key.text }
         guard table.count > 1 else { return }
         for (work, use) in table {
-            log("since launch, \(work): \(String(format: "%.1f min", use.seconds / 60)), \(use.text(over: work == Self.noModel ? nil : totals[Self.noModel]))")
+            log("since launch, \(work.text): \(String(format: "%.1f min", use.seconds / 60)), \(use.text(over: base(of: work)))")
         }
+    }
+
+    private func base(of work: Work) -> Use? {
+        guard work.model != Self.noModel, let base = totals[work.base], base.seconds >= Self.shortestBase else { return nil }
+        return base
+    }
+
+    // iOS locks the app's files away a few seconds after the iPhone is locked.
+    private var place: String {
+        guard UIApplication.shared.applicationState == .background else { return "" }
+        return UIApplication.shared.isProtectedDataAvailable ? ", in the background" : ", locked"
     }
 
     private func log(_ text: String) {

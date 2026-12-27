@@ -95,9 +95,9 @@ a window takes (1750 ms keeps up), what is held, and where Spotify and the liste
 iOS gives apps no temperature, so `[Karaoke][Heat]` lines tell the models apart by the processor's power, by how long a
 model is at work, and by how iOS's levels (nominal, fair, serious, critical) move meanwhile. There is one every 15
 seconds and at each change of level, charging or model, then a table of all that ran since launch. A power in brackets
-is what is added to the song played with no model, so play some with Original first. The Neural Engine's energy is not in
-it. To compare models, unplug the iPhone, keep the screen's brightness, and give each about five minutes from the same
-level.
+is what is added to the song played with no model for a minute or more in the same place (on the screen, in the
+background, locked), so play some with Original there first. The Neural Engine's energy is not in it. To compare models,
+unplug the iPhone, keep the screen's brightness, and give each about five minutes from the same level.
 
 Only at the critical level does the session itself step in: Light, or Apple's where that is not downloaded, takes over
 from a downloaded model until iOS is back below serious.
