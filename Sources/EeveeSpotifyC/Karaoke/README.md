@@ -42,6 +42,14 @@ Spotify's clock counts what its decoder handed over, which is the lead ahead of 
 Spotify's sound has to be float, stereo, one buffer a channel, at 44.1 or 48 kHz. At 48 kHz each window is converted for
 the model and its vocals back.
 
+### Lyrics
+
+Karaoke's screen shows the chosen lyrics source's synced lyrics, like the custom lyrics view. Where that has none, or has
+not answered in 2.5 seconds, it takes any others (`KaraokeLyricsSearch.swift`): SpicyLyrics, Spotify's own as Spotify
+loads them for its card, LRCLIB, PetitLyrics. Lyrics timed by the word come before lyrics timed by the line. The lyrics
+card, the lyrics button and the lyrics saved for offline stay with the chosen source. Genius has no timing. PetitLyrics
+answers most songs' timed lyrics in a format of its own, which are left out.
+
 ## Models
 
 Measured on the 50 seven-second clips of MUSDB18, the music that is left against the real one (higher is better), and

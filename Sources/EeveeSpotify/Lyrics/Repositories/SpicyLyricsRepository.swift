@@ -191,7 +191,7 @@ class SpicyLyricsRepository: LyricsRepository {
             // A download saves the custom view's lyrics with its text; playback hands them to the view.
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
-            } else {
+            } else if !LyricsDownloadHTTP.collect(karaoke) {
                 KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
             }
         }
@@ -280,7 +280,7 @@ class SpicyLyricsRepository: LyricsRepository {
             // A download saves the custom view's lyrics with its text; playback hands them to the view.
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
-            } else {
+            } else if !LyricsDownloadHTTP.collect(karaoke) {
                 KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
             }
         }

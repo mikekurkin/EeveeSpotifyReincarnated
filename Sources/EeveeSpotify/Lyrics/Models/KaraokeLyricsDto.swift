@@ -85,6 +85,11 @@ struct KaraokeLineDto: Codable {
 struct KaraokeLyricsDto: Codable {
     var lines: [KaraokeLineDto]
 
+    /// Its words light up one by one; where only lines are timed, a line's words all start with it.
+    var isWordSynced: Bool {
+        lines.contains { $0.syllables.first?.startMs != $0.syllables.last?.startMs }
+    }
+
     var isRTL: Bool {
         var rtl = 0, ltr = 0
         for line in lines {

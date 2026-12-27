@@ -263,6 +263,43 @@ class LrclibLyricsRepository: LyricsRepository {
         }
     }
 
+    /// Synced lyrics from the entry that fits the song best. `getLyrics` takes the one LRCLIB answers with, which can be
+    /// plain, or timed to another version. `duration` in seconds, 0 for unknown.
+    func getSyncedLyrics(_ query: LyricsSearchQuery, duration: Double) throws -> LyricsDto {
+        var asks = [query]
+        var plainer = query
+        plainer.title = query.title.strippedTrackTitle
+        if !plainer.title.isEmpty { asks.append(plainer) } else { plainer = query }
+        // "Artist, Guest": LRCLIB may have the song under the first alone.
+        plainer.primaryArtist = query.primaryArtist.components(separatedBy: ", ")[0]
+        asks.append(plainer)
+
+        for (index, asked) in asks.enumerated() where !asks[..<index].contains(asked) {
+            let data = try perform("/search", query: ["track_name": asked.title, "artist_name": asked.primaryArtist])
+            guard let song = Self.best(of: try JSONDecoder().decode([LrclibSong].self, from: data), for: asked, duration: duration),
+                  let synced = song.syncedLyrics else { continue }
+            let lines = mapSyncedLyricsLines(synced.components(separatedBy: "\n"))
+            guard !lines.isEmpty else { continue }
+            return LyricsDto(lines: lines, timeSynced: true, romanization: lines.map(\.content).canBeRomanized ? .canBeRomanized : .original)
+        }
+        throw LyricsError.noSuchSong
+    }
+
+    // more seconds of difference in length than this is another version, with its lines at other times.
+    private static let sameLength = 3.0
+
+    private static func best(of songs: [LrclibSong], for query: LyricsSearchQuery, duration: Double) -> LrclibSong? {
+        songs.enumerated()
+            .filter { !($0.element.syncedLyrics ?? "").isEmpty }
+            .compactMap { index, song -> (song: LrclibSong, order: (Int, Double, Int))? in
+                let titled = query.isTitled(song.name)
+                guard duration > 0, let length = song.duration else { return titled ? (song, (0, 0, index)) : nil }
+                let off = abs(length - duration)
+                return off <= sameLength ? (song, (titled ? 0 : 1, off, index)) : nil
+            }
+            .min { $0.order < $1.order }?.song
+    }
+
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         let song: LrclibSong
 

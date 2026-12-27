@@ -16,7 +16,7 @@ struct KaraokeLyricsView: View {
         self.onDismiss = onDismiss
         self.onMinimize = onMinimize
         self.onEnd = onEnd
-        _model = StateObject(wrappedValue: KaraokeLyricsViewModel(trackId: trackId, lyrics: lyrics, onNoLyrics: showsControls ? nil : onDismiss))
+        _model = StateObject(wrappedValue: KaraokeLyricsViewModel(trackId: trackId, lyrics: lyrics, asksEverywhere: showsControls, onNoLyrics: showsControls ? nil : onDismiss))
     }
 
     var body: some View {
@@ -54,17 +54,13 @@ struct KaraokeLyricsView: View {
         } else if model.hasNone {
             VStack(spacing: 12) {
                 Image(systemName: "text.bubble").font(.system(size: 34)).accessibilityHidden(true)
-                Text(noLyricsText).font(.headline).multilineTextAlignment(.center)
+                Text("karaoke_no_lyrics".localized).font(.headline).multilineTextAlignment(.center)
             }
             .foregroundColor(.white.opacity(0.7))
             .padding(.horizontal, 40)
         } else {
             ProgressView().tint(.white).accessibilityLabel("karaoke_lyrics_loading".localized)
         }
-    }
-
-    private var noLyricsText: String {
-        options.enabled && UserDefaults.lyricsSource.supportsCustomLyricsView ? "karaoke_no_lyrics".localized : "karaoke_no_lyrics_source".localized
     }
 
     private func content(lyrics: KaraokeLyricsDto, layouts: [KaraokeLineLayout], screenWidth: CGFloat) -> some View {

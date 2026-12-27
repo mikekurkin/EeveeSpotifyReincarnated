@@ -71,6 +71,25 @@ enum LyricsDownloadHTTP {
         set { (Thread.current.threadDictionary[key] as? Context)?.karaoke = newValue }
     }
 
+    private final class Collector { var karaoke: KaraokeLyricsDto? }
+    private static let collectorKey = "EeveeSpotify.karaokeCollector"
+
+    /// Runs a provider as playback does, but hands the custom view's lyrics it makes to the caller and not to the
+    /// playback store, which is for the chosen provider.
+    static func collectingKaraoke<T>(_ body: () throws -> T) rethrows -> (T, KaraokeLyricsDto?) {
+        let dictionary = Thread.current.threadDictionary, collector = Collector()
+        dictionary[collectorKey] = collector
+        defer { dictionary.removeObject(forKey: collectorKey) }
+        return (try body(), collector.karaoke)
+    }
+
+    /// Whether the lyrics went to a caller of `collectingKaraoke`.
+    static func collect(_ karaoke: KaraokeLyricsDto) -> Bool {
+        guard let collector = Thread.current.threadDictionary[collectorKey] as? Collector else { return false }
+        collector.karaoke = karaoke
+        return true
+    }
+
     /// A provider's `task.resume()`. Outside a download it is exactly that. In a
     /// download it first waits for the host's pacing, the foreground and the network.
     static func start(_ task: URLSessionTask) throws {

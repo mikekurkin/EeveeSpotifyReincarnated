@@ -5,4 +5,5 @@ struct LrclibSong: Decodable {
     var plainLyrics: String?
     var syncedLyrics: String?
     var instrumental: Bool
+    var duration: Double?
 }

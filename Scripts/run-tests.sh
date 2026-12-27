@@ -44,6 +44,10 @@ for main_swift in Tests/*/main.swift; do
                 "$ext"/{CharacterSet,Collection,Dictionary}+Extension.swift)
             while IFS= read -r file; do extra_sources+=("$file"); done < <(find Sources/EeveeSpotify/Dependencies/XMLCoder -name '*.swift')
             ;;
+        KaraokeLyricsSearch)
+            extra_sources+=("Sources/EeveeSpotify/Karaoke/KaraokeLyricsSearch.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift")
+            ;;
         LyricsRequestGate)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsRequestGate.swift")
             ;;

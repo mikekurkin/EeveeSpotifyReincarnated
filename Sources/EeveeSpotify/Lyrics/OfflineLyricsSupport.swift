@@ -390,6 +390,9 @@ func savedLyrics(forFailed url: URL, error: Error?) -> Data? {
 /// Both of Spotify's delegates, and the response and completion callbacks, ask
 /// for the same task: one provider answer per task is shared between them.
 func eeveeLyricsData(_ path: String, originalLyrics: Lyrics? = nil, task: URLSessionTask) throws -> Data {
+    if let originalLyrics, let trackId = extractTrackId(from: path) {
+        KaraokeLyricsSearch.shared.noteSpotify(originalLyrics, trackId: trackId)
+    }
     guard path.contains("/download/track/") else {
         guard let trackId = extractTrackId(from: path) else {
             return try getLyricsDataForCurrentTrack(path, originalLyrics: originalLyrics)

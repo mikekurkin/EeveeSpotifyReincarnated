@@ -86,7 +86,17 @@ class PetitLyricsRepository: LyricsRepository {
     
     
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
-        let searchResult = try searchSong(query.title, artist: query.primaryArtist)
+        try lyrics(of: searchSong(query.title, artist: query.primaryArtist))
+    }
+
+    /// Its search answers with something close when it does not have the song.
+    func getLyricsOfSameTitle(_ query: LyricsSearchQuery) throws -> LyricsDto {
+        let found = try searchSong(query.title, artist: query.primaryArtist)
+        guard query.isTitled(found.title) else { throw LyricsError.noSuchSong }
+        return try lyrics(of: found)
+    }
+
+    private func lyrics(of searchResult: PetitSong) throws -> LyricsDto {
         let song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType

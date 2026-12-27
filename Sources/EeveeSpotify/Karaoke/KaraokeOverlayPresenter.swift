@@ -33,7 +33,7 @@ final class KaraokeOverlayPresenter {
             return
         }
         let trackId = karaoke ? KaraokePlaybackTracker.shared.heardTrackId() : KaraokePlaybackTracker.shared.currentTrackId()
-        let lyrics = hasLyricsView ? trackId.flatMap(KaraokeLyricsStore.shared.lyrics(forTrackId:)) : nil
+        let lyrics = karaoke || hasLyricsView ? trackId.flatMap(KaraokeLyricsStore.shared.lyrics(forTrackId:)) : nil
         guard karaoke || lyrics != nil else {
             writeDebugLog("[Karaoke] present() called but no karaoke (Syllable) data available for current track")
             return

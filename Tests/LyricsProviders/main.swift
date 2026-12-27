@@ -133,4 +133,40 @@ do { _ = try download(spicy, [.http(503, "")]); fatalError("queued accepted") }
 catch let error as LyricsProviderHTTPError { precondition(error.status == 503) }
 do { _ = try download(spicy, [.http(404, "")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
 do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
+
+// Karaoke's own search: the synced entry whose length fits, else the same title; never another version's timing.
+func entry(_ name: String, _ duration: Double, _ text: String?) -> String {
+    let synced = text.map { #""[00:01.50] \#($0)\n[00:03.00] end""# } ?? "null"
+    return #"{"name":"\#(name)","instrumental":false,"duration":\#(duration),"syncedLyrics":\#(synced)}"#
+}
+func searched(_ replies: [ProviderFixture.Reply], title: String = "Song", duration: Double = 200) throws -> LyricsDto {
+    ProviderFixture.replies = replies
+    defer { precondition(ProviderFixture.replies.isEmpty, "a reply was not requested") }
+    return try lrc.getSyncedLyrics(LyricsSearchQuery(title: title, primaryArtist: "Artist", spotifyTrackId: ""), duration: duration)
+}
+let entries = "[\([entry("Song", 260, "live"), entry("Song", 200, nil), entry("Song (Mix)", 200, "mix"), entry("SONG!", 201, "right")].joined(separator: ","))]"
+let result8 = try searched([.http(200, entries)])
+precondition(result8.lines.map(\.content) == ["right", "end"] && result8.lines.map(\.offsetMs) == [1500, 3000] && result8.timeSynced)
+let result10 = try searched([.http(200, entries)], duration: 0)
+precondition(result10.lines.first?.content == "live")
+do { _ = try searched([.http(200, entries)], duration: 100); fatalError("another version accepted") } catch LyricsError.noSuchSong {}
+let result9 = try searched([.http(200, "[]"), .http(200, "[\(entry("Song", 200, "found"))]")], title: "Song (Remastered)")
+precondition(result9.lines.first?.content == "found")
+let guests = LyricsSearchQuery(title: "Song (Live)", primaryArtist: "Artist, Guest", spotifyTrackId: "")
+ProviderFixture.replies = [.http(200, "[]"), .http(200, "[]"), .http(200, "[\(entry("Song", 200, "first artist"))]")]
+let result12 = try lrc.getSyncedLyrics(guests, duration: 200)
+precondition(result12.lines.first?.content == "first artist" && ProviderFixture.replies.isEmpty)
+
+ProviderFixture.replies = [.http(200, xml), .http(200, xml)]
+let result11 = try petit.getLyricsOfSameTitle(query)
+precondition(result11.lines.count == 2)
+ProviderFixture.replies = [.http(200, xml)]
+do { _ = try petit.getLyricsOfSameTitle(LyricsSearchQuery(title: "Other", primaryArtist: "Artist", spotifyTrackId: "")); fatalError("another song accepted") }
+catch LyricsError.noSuchSong {}
+
+// It gets Spicy's lyrics handed over, and the playback store is left to the chosen provider.
+let (_, collected) = try LyricsDownloadHTTP.collectingKaraoke { try fetch(spicy, [.http(200, spicyLine)]) }
+precondition(collected?.lines.count == 1 && collected?.isWordSynced == false && KaraokeLyricsStore.shared.publications == 1)
+_ = try fetch(spicy, [.http(200, spicyLine)])
+precondition(KaraokeLyricsStore.shared.publications == 2)
 print("Providers: playback unchanged; downloads read the same text and keep failures apart from missing songs")

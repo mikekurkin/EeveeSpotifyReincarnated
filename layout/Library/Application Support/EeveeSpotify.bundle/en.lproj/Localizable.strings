@@ -606,7 +606,6 @@ karaoke_close = "Close";
 karaoke_settings = "Karaoke settings";
 karaoke_lyrics_loading = "Loading lyrics";
 karaoke_no_lyrics = "No synced lyrics for this song";
-karaoke_no_lyrics_source = "To see lyrics here, choose a lyrics source and turn on Custom lyrics view in EeveeSpotify settings.";
 karaoke_status_no_sound = "Play a song on this iPhone to start.";
 karaoke_status_elsewhere = "Spotify is playing on another device. Karaoke only works on this iPhone.";
 karaoke_status_not_song = "Karaoke works with songs only.";
