@@ -74,6 +74,10 @@ downloads them from Hugging Face when asked to, the first three from
 [t4t2k1m's](https://huggingface.co/t4t2k1m/metronitor-htdemucs-coreml), and checks them against sizes and checksums
 kept in the code.
 
+The models used in a session stay loaded beside the chosen one, so that going back to one is immediate, and the one
+before plays on until a new one is ready. They are let go when another needs the memory, when iOS runs short of it, and
+a minute after karaoke ends.
+
 HTDemucs is measured above over whole clips. It hears 5.8 seconds before each window, needs iOS 17 where the others need
 18, and has no copy on the Neural Engine, which answers it wrongly. On full, loud songs it can leave less of the vocals
 than Light does.

@@ -617,6 +617,7 @@ karaoke_status_too_hot = "iPhone is too hot, so the song plays with its vocals u
 karaoke_status_preparing = "Preparing…";
 karaoke_status_behind = "This iPhone can't keep up, so the song plays with its vocals.";
 karaoke_status_getting_ready = "Getting %@ ready. Vocals are quieter, but not gone, until then.";
+karaoke_status_switching = "Getting %1$@ ready. %2$@ is used until then.";
 karaoke_status_no_memory = "Not enough memory for %@, so Apple's is used.";
 karaoke_status_failed = "%@ didn't load, so Apple's is used.";
 karaoke_status_too_slow = "%@ is too slow on this iPhone, so Apple's is used.";

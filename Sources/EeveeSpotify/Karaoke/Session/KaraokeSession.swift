@@ -31,7 +31,7 @@ final class KaraokeSession: ObservableObject {
         case noSound, elsewhere, notSong, format, unsupported
         case tooHot, preparing, behind
         /// Another model stands in for the chosen one.
-        case hot(KaraokeModel), gettingReady(KaraokeModel), noMemory(KaraokeModel), failed(KaraokeModel), tooSlow(KaraokeModel)
+        case hot(KaraokeModel), gettingReady(KaraokeModel), switching(to: KaraokeModel, from: KaraokeModel), noMemory(KaraokeModel), failed(KaraokeModel), tooSlow(KaraokeModel)
 
         var text: String? {
             switch self {
@@ -47,6 +47,7 @@ final class KaraokeSession: ObservableObject {
             case .hot(.appleHigh), .hot(.appleStandard): return "karaoke_status_hot_apple".localized
             case .hot(let model): return "karaoke_status_hot".localizeWithFormat(model.title)
             case .gettingReady(let model): return "karaoke_status_getting_ready".localizeWithFormat(model.title)
+            case .switching(let model, let old): return "karaoke_status_switching".localizeWithFormat(model.title, old.title)
             case .noMemory(let model): return "karaoke_status_no_memory".localizeWithFormat(model.title)
             case .failed(let model): return "karaoke_status_failed".localizeWithFormat(model.title)
             case .tooSlow(let model): return "karaoke_status_too_slow".localizeWithFormat(model.title)
@@ -56,7 +57,7 @@ final class KaraokeSession: ObservableObject {
         /// Something is on its way, with nothing for the user to do.
         var isWaiting: Bool {
             switch self {
-            case .preparing, .gettingReady: return true
+            case .preparing, .gettingReady, .switching: return true
             default: return false
             }
         }
@@ -101,6 +102,7 @@ final class KaraokeSession: ObservableObject {
         loader.changed = { [weak self] in self?.update() }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.loader.state != .idle else { return }
+            self.loader.dropSpare()
             // in use, the fallback would take memory too; the song as it is does not.
             if !self.isActive || self.mode == .original {
                 eeveeLog("[EeveeSpotify][Karaoke] memory warning: the model is let go")
@@ -201,6 +203,8 @@ final class KaraokeSession: ObservableObject {
         if chosen.isDownloaded {
             loader.want(chosen)
             if !slow.contains(chosen), loader.keepsUp, let separator = loader.separator { return (chosen, separator) }
+            // the one before it is better than Apple's, unless that is what heats the iPhone.
+            if !easesOff, let standIn = loader.standIn, !slow.contains(standIn.model) { return standIn }
         } else if !slow.contains(chosen), let unit = appleUnit(chosen) {
             return (chosen, unit)
         }
@@ -254,9 +258,9 @@ final class KaraokeSession: ObservableObject {
             work = "paused"
         } else if separates, let running {
             work = running.rawValue
-            if running.isDownloaded { work += loader.usesNeuralEngine ? " on the Neural Engine" : " on the processor" }
+            if running.isDownloaded { work += loader.usesNeuralEngine(running) ? " on the Neural Engine" : " on the processor" }
         }
-        if loader.isPreparing, let model = loader.model { work += ", preparing \(model.rawValue)" }
+        if let model = loader.preparing { work += ", preparing \(model.rawValue)" }
         return work
     }
 
@@ -267,7 +271,7 @@ final class KaraokeSession: ObservableObject {
         slowFromHeat = []
         loadedHot = false
         // its time was taken while the iPhone was slowed down: loaded again, it is taken anew.
-        if loader.state == .ready, loader.fast != .loading, !loader.keepsUp { loader.drop() }
+        loader.dropSlow()
     }
 
     private func followTrack() {
@@ -314,7 +318,7 @@ final class KaraokeSession: ObservableObject {
             EeveeKaraokeSetSeparator(nil)
         }
         // on the processor a model may lag a little until its faster copy is in.
-        EeveeKaraokeHoldBudget(running == chosen && chosen.isDownloaded && loader.fast == .loading)
+        EeveeKaraokeHoldBudget(running?.isDownloaded == true && loader.preparing != nil)
         separates = picked != nil && isSong
         EeveeKaraokeSetHeld(!separates)
         EeveeKaraokeSetLevel(mode.level)
@@ -334,7 +338,7 @@ final class KaraokeSession: ObservableObject {
         case .ready where loader.fast != .loading:
             loadedHot = heat.isHot
             return heat.isHot ? .hot(model) : .tooSlow(chosen)
-        default: return .gettingReady(chosen)
+        default: return model.isDownloaded ? .switching(to: chosen, from: model) : .gettingReady(chosen)
         }
     }
 }
