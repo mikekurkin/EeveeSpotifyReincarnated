@@ -16,6 +16,7 @@ brought over. It is maintained here on its own from that point.
 | `KaraokeEngine.h/.m` | Reads Spotify's sound ahead, has it separated on a worker thread, and plays it with the vocals turned down |
 | `KaraokeStage.h/.m` | The engine on Spotify's sound: seeks, skips, track changes, the end of the queue, and the clock's correction |
 | `KaraokeVoiceModel.m` | The downloaded voice models (RoFormer, Light, SCNet) through Core ML |
+| `KaraokeHTDemucs.m` | HTDemucs through Core ML, on the processor only |
 | `KaraokeAppleUnit.m` | Apple's own voice isolation, with nothing to download |
 
 `../SpeedPitch/SpeedPitchEngine.m` hands the music to `KaraokeStageRender`, before speed and pitch, and
@@ -50,15 +51,23 @@ how loud the vocals still are in it (lower is better), both medians:
 | RoFormer | 210 MB | 16.0 dB | −22.7 dB |
 | Light | 31 MB | 15.3 dB | −22.1 dB |
 | SCNet | 22 MB | 14.3 dB | −18.9 dB |
+| HTDemucs | 108 MB | 13.7 dB | −18.3 dB |
 | Apple's unit, high quality | none | 9.6 dB | −9.4 dB |
 | Apple's unit, standard | none | 6.4 dB | −1.6 dB |
 | the song as it is | | 4.6 dB | 0 dB |
 
 The RoFormer is [KimberleyJensen's vocal checkpoint](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model)
-(MIT), Light is HiDolen's Mini-BS-RoFormer-18M (MIT), and SCNet is
-[starrytong's](https://github.com/starrytong/SCNet) (MIT). They are not part of this project: the app
-downloads them from [Vitrine's page on Hugging Face](https://huggingface.co/My-Name-Is-Jeff/vitrine-sing) when asked to,
-and checks them against sizes and checksums kept in the code.
+(MIT), Light is HiDolen's Mini-BS-RoFormer-18M (MIT), SCNet is
+[starrytong's](https://github.com/starrytong/SCNet) (MIT), and HTDemucs is
+[Meta's](https://github.com/facebookresearch/demucs) (MIT). They are not part of this project: the app
+downloads them from Hugging Face when asked to, the first three from
+[Vitrine's page](https://huggingface.co/My-Name-Is-Jeff/vitrine-sing) and HTDemucs from
+[t4t2k1m's](https://huggingface.co/t4t2k1m/metronitor-htdemucs-coreml), and checks them against sizes and checksums
+kept in the code.
+
+HTDemucs is measured above over whole clips. It hears 5.8 seconds before each window, needs iOS 17 where the others need
+18, and has no copy on the Neural Engine, which answers it wrongly. On full, loud songs it can leave less of the vocals
+than Light does.
 
 ## Testing
 

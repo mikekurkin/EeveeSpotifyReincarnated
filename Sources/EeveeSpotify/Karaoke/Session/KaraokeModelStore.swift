@@ -18,17 +18,18 @@ final class KaraokeModelStore: NSObject, ObservableObject {
     @Published private(set) var states: [KaraokeModel: State] = [:]
 
     private struct Download {
+        let id = UUID()
         var task: URLSessionDownloadTask?
         var file: Int
         var resumed: Bool
         var retries: Int
     }
 
-    private static let source = URL(string: "https://huggingface.co/My-Name-Is-Jeff/vitrine-sing/resolve/main/")!
     private static let mostRetries = 3
 
     private let root: URL
     private var downloads: [KaraokeModel: Download] = [:]
+    private let unpacking = DispatchQueue(label: "com.eevee.karaoke.unpack", qos: .userInitiated)
     private lazy var wifiSession = makeSession(mobileData: false)
     private lazy var anySession = makeSession(mobileData: true)
 
@@ -67,7 +68,9 @@ final class KaraokeModelStore: NSObject, ObservableObject {
         guard model.isDownloaded, downloads[model] == nil, !isReady(model) else { return }
         let left = model.size - keptBytes(model)
         let values = try? root.deletingLastPathComponent().deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0, free < left + 200_000_000 {
+        // an archive and what comes out of it are both here for a moment.
+        let unpacked = model.archive == nil ? 0 : model.size
+        if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0, free < left + unpacked + 200_000_000 {
             states[model] = .failed("karaoke_download_no_space".localized, kept: keptBytes(model))
             return
         }
@@ -123,6 +126,7 @@ final class KaraokeModelStore: NSObject, ObservableObject {
 
     private func folder(_ model: KaraokeModel) -> URL { root.appendingPathComponent(model.folder, isDirectory: true) }
     private func staging(_ model: KaraokeModel) -> URL { root.appendingPathComponent("download-\(model.rawValue)", isDirectory: true) }
+    private func unpacked(_ model: KaraokeModel) -> URL { staging(model).appendingPathComponent("unpacked", isDirectory: true) }
     private func resumeFile(_ model: KaraokeModel, _ file: Int) -> URL { staging(model).appendingPathComponent("\(file).resume") }
 
     private func size(of url: URL) -> Int64? {
@@ -139,7 +143,7 @@ final class KaraokeModelStore: NSObject, ObservableObject {
     }
 
     private func keptBytes(_ model: KaraokeModel) -> Int64 {
-        model.files.reduce(0) { $0 + (isStaged(model, $1) ? $1.size : 0) }
+        model.downloads.reduce(0) { $0 + (isStaged(model, $1) ? $1.size : 0) }
     }
 
     // MARK: - Downloading
@@ -156,8 +160,12 @@ final class KaraokeModelStore: NSObject, ObservableObject {
 
     private func next(_ model: KaraokeModel) {
         guard var download = downloads[model] else { return }
-        guard let index = model.files.firstIndex(where: { !isStaged(model, $0) }) else {
-            install(model)
+        guard let index = model.downloads.firstIndex(where: { !isStaged(model, $0) }) else {
+            if let archive = model.archive {
+                unpack(model, archive, download.id)
+            } else {
+                install(model, from: staging(model))
+            }
             return
         }
         let session = UserDefaults.karaokeSoundOptions.mobileData ? anySession : wifiSession
@@ -167,7 +175,7 @@ final class KaraokeModelStore: NSObject, ObservableObject {
             task = session.downloadTask(withResumeData: data)
             download.resumed = true
         } else {
-            task = session.downloadTask(with: Self.source.appendingPathComponent(model.folder).appendingPathComponent(model.files[index].path))
+            task = session.downloadTask(with: model.source.appendingPathComponent(model.downloads[index].path))
             download.resumed = false
         }
         try? FileManager.default.removeItem(at: resume)
@@ -179,12 +187,64 @@ final class KaraokeModelStore: NSObject, ObservableObject {
         task.resume()
     }
 
-    private func install(_ model: KaraokeModel) {
+    private func unpack(_ model: KaraokeModel, _ archive: KaraokeModelFile, _ id: UUID) {
+        states[model] = .checking
+        let source = staging(model).appendingPathComponent(archive.path), target = unpacked(model)
+        unpacking.async {
+            let result = Result {
+                try? FileManager.default.removeItem(at: target)
+                for file in model.files { try Self.copy(file, of: source, to: target.appendingPathComponent(file.path)) }
+            }
+            DispatchQueue.main.sync {
+                // paused or deleted meanwhile, or started again since: then the next one is waiting for this queue.
+                guard self.downloads[model]?.id == id else { return }
+                switch result {
+                case .success: self.install(model, from: target)
+                case .failure(let error):
+                    // it would fail each time: the next download fetches it again.
+                    if error is Damaged { try? FileManager.default.removeItem(at: source) }
+                    self.fail(model, error.localizedDescription)
+                }
+            }
+            try? FileManager.default.removeItem(at: target)
+        }
+    }
+
+    private struct Damaged: LocalizedError {
+        var errorDescription: String? { "karaoke_download_damaged".localized }
+    }
+
+    private static func copy(_ file: KaraokeModelFile, of archive: URL, to target: URL) throws {
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        let from = try FileHandle(forReadingFrom: archive), to = try FileHandle(forWritingTo: target)
+        defer { try? from.close(); try? to.close() }
+        try from.seek(toOffset: file.offset)
+        var hasher = SHA256()
+        var left = Int(file.size)
+        while left > 0 {
+            left -= try autoreleasepool {
+                guard let data = try from.read(upToCount: min(left, 1 << 20)), !data.isEmpty else { throw Damaged() }
+                hasher.update(data: data)
+                try to.write(contentsOf: data)
+                return data.count
+            }
+        }
+        guard text(hasher.finalize()) == file.sha256 else { throw Damaged() }
+    }
+
+    private static func text(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func install(_ model: KaraokeModel, from ready: URL) {
         downloads[model] = nil
         do {
-            for index in model.files.indices { try? FileManager.default.removeItem(at: resumeFile(model, index)) }
+            for index in model.downloads.indices { try? FileManager.default.removeItem(at: resumeFile(model, index)) }
             try? FileManager.default.removeItem(at: folder(model))
-            try FileManager.default.moveItem(at: staging(model), to: folder(model))
+            try FileManager.default.moveItem(at: ready, to: folder(model))
+            // what an archive leaves.
+            try? FileManager.default.removeItem(at: staging(model))
         } catch {
             fail(model, error.localizedDescription)
             return
@@ -219,11 +279,11 @@ final class KaraokeModelStore: NSObject, ObservableObject {
             // a read error must not pass for the end of the file; the checksum then differs.
             more = read ?? false
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return text(hasher.finalize())
     }
 
     private func check(_ model: KaraokeModel, _ index: Int, at temporary: URL) {
-        let file = model.files[index]
+        let file = model.downloads[index]
         let target = staging(model).appendingPathComponent(file.path)
         states[model] = .checking
         DispatchQueue.global(qos: .userInitiated).async {

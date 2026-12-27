@@ -118,7 +118,7 @@ Thanks for all of the community's support, also, thanks to all the devs who work
 
 [Glonq](https://github.com/Glongq)
 
-- Karaoke is based on [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine) (GPL-3.0). Its voice models are by [KimberleyJensen](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model), HiDolen and [starrytong](https://github.com/starrytong/SCNet) (all MIT); see [its page](Sources/EeveeSpotifyC/Karaoke/README.md).
+- Karaoke is based on [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine) (GPL-3.0). Its voice models are by [KimberleyJensen](https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model), HiDolen, [starrytong](https://github.com/starrytong/SCNet) and [Meta](https://github.com/facebookresearch/demucs) (all MIT); see [its page](Sources/EeveeSpotifyC/Karaoke/README.md).
 - This project is a fork of [Meeep1/EeveeSpotifyRevivedPublic](https://github.com/Meeep1/EeveeSpotifyRevivedPublic).
 
 ## Vibecoded Pull Requests & AI generated Commit Comments

@@ -36,6 +36,14 @@ API_AVAILABLE(ios(16.0), macos(13.0))
 + (BOOL)warmUp:(MLModel *)model error:(NSError **)error;
 @end
 
+// HTDemucs (KaraokeHTDemucs.m), for a copy on the processor.
+API_AVAILABLE(ios(16.0), macos(13.0))
+@interface EeveeKaraokeHTDemucs : NSObject <EeveeKaraokeSeparator>
+- (nullable instancetype)initWithModel:(MLModel *)model NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
++ (BOOL)warmUp:(MLModel *)model error:(NSError **)error;
+@end
+
 // Apple's own voice isolation (KaraokeAppleUnit.m).
 @interface EeveeKaraokeAppleUnit : NSObject <EeveeKaraokeSeparator>
 // nil when this iOS does not have the unit (16 on), or not at this quality (18 on).

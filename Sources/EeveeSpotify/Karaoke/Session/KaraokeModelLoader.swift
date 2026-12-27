@@ -14,8 +14,9 @@ final class KaraokeModelLoader {
 
     private(set) var model: KaraokeModel?
     private(set) var state = State.idle
-    private(set) var separator: EeveeKaraokeVoiceModel?
-    /// The Neural Engine's copy: idle until it is asked for.
+    private(set) var separator: EeveeKaraokeSeparator?
+    private var voiceModel: EeveeKaraokeVoiceModel? { separator as? EeveeKaraokeVoiceModel }
+    /// The Neural Engine's copy: idle until it is asked for, and for a model that cannot have one.
     private(set) var fast = State.idle
     var changed: () -> Void = {}
 
@@ -35,7 +36,7 @@ final class KaraokeModelLoader {
 
     /// Fast enough to be heard without gaps.
     var keepsUp: Bool {
-        separator != nil && (windowSeconds < Self.longestWindow || (fast == .ready && separator?.fastFailed == false))
+        separator != nil && (windowSeconds < Self.longestWindow || (fast == .ready && voiceModel?.fastFailed == false))
     }
 
     func want(_ model: KaraokeModel) {
@@ -51,14 +52,14 @@ final class KaraokeModelLoader {
             return
         }
         state = .loading
-        load(url, neural: false, deadline: Self.cpuDeadline) { [weak self] result in
+        load(model, url, neural: false, deadline: Self.cpuDeadline) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let (loaded, seconds)):
-                self.separator = EeveeKaraokeVoiceModel(model: loaded)
+                self.separator = model == .htdemucs ? EeveeKaraokeHTDemucs(model: loaded) : EeveeKaraokeVoiceModel(model: loaded)
                 self.windowSeconds = seconds
                 self.state = self.separator == nil ? .failed("karaoke_model_unknown".localized) : .ready
-                if self.separator != nil { self.loadFast(url, model) }
+                if self.separator != nil, model.hasNeuralCopy { self.loadFast(url, model) }
             case .failure(let error):
                 self.state = .failed(error.localizedDescription)
             }
@@ -96,11 +97,11 @@ final class KaraokeModelLoader {
             return
         }
         fast = .loading
-        load(url, neural: true, deadline: Self.neuralDeadline) { [weak self] result in
+        load(model, url, neural: true, deadline: Self.neuralDeadline) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let (loaded, _)):
-                self.separator?.setFastModel(loaded)
+                self.voiceModel?.setFastModel(loaded)
                 self.fast = .ready
             case .failure(let error):
                 self.fast = .failed(error.localizedDescription)
@@ -114,7 +115,7 @@ final class KaraokeModelLoader {
     }
 
     // loads and warms a copy; `done` gets it with the seconds one window takes, unless it was let go meanwhile.
-    private func load(_ url: URL, neural: Bool, deadline: Double, done: @escaping (Result<(MLModel, Double), Error>) -> Void) {
+    private func load(_ model: KaraokeModel, _ url: URL, neural: Bool, deadline: Double, done: @escaping (Result<(MLModel, Double), Error>) -> Void) {
         let asked = generation
         let name = neural ? "Neural Engine" : "processor"
         var over = false
@@ -125,14 +126,15 @@ final class KaraokeModelLoader {
                 let configuration = MLModelConfiguration()
                 configuration.computeUnits = neural ? .cpuAndNeuralEngine : .cpuOnly
                 let began = CFAbsoluteTimeGetCurrent()
-                let model = try MLModel(contentsOf: url, configuration: configuration)
+                let loaded = try MLModel(contentsOf: url, configuration: configuration)
+                let warmUp = model == .htdemucs ? EeveeKaraokeHTDemucs.warmUp : EeveeKaraokeVoiceModel.warmUp
                 // the first prediction also allocates; the second takes what every window will.
-                try EeveeKaraokeVoiceModel.warmUp(model)
+                try warmUp(loaded)
                 let warm = CFAbsoluteTimeGetCurrent()
-                try EeveeKaraokeVoiceModel.warmUp(model)
+                try warmUp(loaded)
                 let window = CFAbsoluteTimeGetCurrent() - warm
                 eeveeLog("[EeveeSpotify][Karaoke] %@ on the %@: ready in %.1f s, %.0f ms a window", url.lastPathComponent, name, warm - began, window * 1000)
-                return (model, window)
+                return (loaded, window)
             }
             if case .failure(let error) = result {
                 eeveeLog("[EeveeSpotify][Karaoke] %@ on the %@ failed: %@", url.lastPathComponent, name, error.localizedDescription)
