@@ -159,7 +159,7 @@ static double sg_commandTarget;
 
 static SPTPlayerState *sg_state;              // the last one reported, main thread like all below
 static NSString *sg_track, *sg_before;        // the URI reported last, and the one it followed when that played to its end
-static double sg_beforeDuration, sg_lastRaw = -1, sg_lastDuration;
+static double sg_beforeDuration, sg_lastRaw = -1, sg_lastHanded = -1, sg_lastDuration;
 static NSString *sg_expected;                 // the next in the queue
 static NSTimer *sg_watch;
 
@@ -209,6 +209,16 @@ static double durationOf(SPTPlayerState *state) {
     return [state respondsToSelector:@selector(duration)] ? state.duration : 0;
 }
 
+// the clock as it is now, and how far into the track the decoder is: Spotify's clock leaves out the lead that filled since
+// its last report.
+static void readClock(void) {
+    sg_lastRaw = SpeedPitchClockRawPosition(sg_state, NULL);
+    // looked up soon after it is reported, a report's lead is kept for as long as it stands (KaraokeEngineLeadAt).
+    double heard = SpeedPitchClockHeardPosition(sg_state);
+    sg_lastHanded = sg_lastRaw < 0 ? -1 : heard + KaraokeEngineLead(engineNow());
+    sg_lastDuration = durationOf(sg_state);
+}
+
 static void updateCap(void) {
     KaraokeEngine *engine = engineNow();
     if (!engine) return;
@@ -251,12 +261,7 @@ static BOOL silentHere(void) {
 // every kWatchEvery while karaoke is on or something is still held.
 static void tick(void) {
     KaraokeEngine *engine = engineNow();
-    if (sg_state) {
-        sg_lastRaw = SpeedPitchClockRawPosition(sg_state, NULL);
-        sg_lastDuration = durationOf(sg_state);
-        // looked up soon after it is reported, a report's lead is kept for as long as it stands (KaraokeEngineLeadAt).
-        SpeedPitchClockHeardPosition(sg_state);
-    }
+    if (sg_state) readClock();
     checkLanding(NO);
     updateCap();
     // that device's clock is the right one, with nothing held here to take off it.
@@ -268,7 +273,7 @@ static void tick(void) {
         KaraokeEngineStats stats = KaraokeEngineReadStats(engine);
         KLog(@"%llu windows, %.0f ms each of 1750, %llu failed; lead %.2f s of %.2f, %.2f s separated ahead, %llu frames dry, %.1f s dropped, "
              @"%llu stops for the decoder; Spotify at %.2f s, heard at %.2f s", stats.windows, stats.averageMS, stats.failures, stats.lead, stats.targetLead,
-             stats.ready, stats.dryFrames, stats.dropped, stats.aheadStops, sg_lastRaw, sg_state ? SpeedPitchClockHeardPosition(sg_state) : -1);
+             fmax(0, stats.ready), stats.dryFrames, stats.dropped, stats.aheadStops, sg_lastRaw, sg_state ? SpeedPitchClockHeardPosition(sg_state) : -1);
     }
     if (sg_on || KaraokeEngineLead(engine) > 0 || atomic_load(&sg_commandAt)) return;
     [sg_watch invalidate];
@@ -291,7 +296,7 @@ void KaraokeNoteState(id reported) {
     if (another) {
         // a new track well before the last one's end was played, not reached: what is held ahead is the old one's.
         double slack = kEndSlack + kWatchEvery + ([track isEqualToString:sg_expected] ? kCrossfadeMost : 0);
-        BOOL jumped = sg_lastRaw >= 0 && sg_lastDuration > 0 && sg_lastDuration - sg_lastRaw > slack;
+        BOOL jumped = sg_lastHanded >= 0 && sg_lastDuration > 0 && sg_lastDuration - sg_lastHanded > slack;
         if (jumped && CFAbsoluteTimeGetCurrent() - atomic_load(&sg_flushedAt) > 1) flush(@"another track was played");
         sg_before = jumped || sg_lastDuration <= 0 ? nil : sg_track;
         sg_beforeDuration = sg_lastDuration;
@@ -303,8 +308,7 @@ void KaraokeNoteState(id reported) {
         return;
     }
     sg_expected = nextTrack(state);
-    sg_lastRaw = SpeedPitchClockRawPosition(state, NULL);
-    sg_lastDuration = durationOf(state);
+    readClock();
     checkLanding(another);
     updateCap();
 }
