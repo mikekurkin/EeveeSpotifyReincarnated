@@ -66,7 +66,7 @@ struct KaraokeEngine {
     // the window with the context before it, at the song's rate and at the model's, and its vocals at both.
     AVAudioPCMBuffer *window48, *window, *stem, *stem48;
 
-    _Atomic uint64_t windows, failures, dryFrames, averageMicroseconds;
+    _Atomic uint64_t windows, failures, dryFrames, averageMicroseconds, modelMicroseconds;
 };
 
 static float loadFloat(atomic_uint *slot) {
@@ -414,6 +414,7 @@ static void *work(void *argument) {
             if (!stem) failure = error.localizedDescription ?: @"The model failed";
         }
         double took = CFAbsoluteTimeGetCurrent() - began;
+        if (ranModel || !stem) atomic_fetch_add(&engine->modelMicroseconds, (uint64_t)(fmax(0, took) * 1e6));
         setError(engine, failure);
         if (!stem) {
             atomic_fetch_add(&engine->failures, 1);
@@ -608,6 +609,7 @@ KaraokeEngineStats KaraokeEngineReadStats(KaraokeEngine *engine) {
         .targetLead = atomic_load(&engine->targetMS) / 1000.0,
         .ready = ((double)ready - (double)played) / rate,
         .averageMS = atomic_load(&engine->averageMicroseconds) / 1000.0,
+        .modelSeconds = atomic_load(&engine->modelMicroseconds) / 1e6,
         .windows = atomic_load(&engine->windows),
         .failures = atomic_load(&engine->failures),
         .dryFrames = atomic_load(&engine->dryFrames),

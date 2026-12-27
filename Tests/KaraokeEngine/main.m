@@ -209,6 +209,7 @@ static void givesUp(void) {
     KaraokeEngineSetLevel(engine, 0);
     KaraokeEngineSetOn(engine, true);
     play(engine, &mixer, &heard, 6, kKeepingUp, kMusic, 1e-4f);
+    KaraokeEngineStats before = KaraokeEngineReadStats(engine);
     slow.takes = 400000;   // 4.8 s of the song at this pace, for 1.75 s of it
     KaraokeEngineHoldBudget(engine, true);
     play(engine, &mixer, &heard, 14, 12, kMusic, 1e-4f);
@@ -216,6 +217,10 @@ static void givesUp(void) {
     KaraokeEngineHoldBudget(engine, false);
     play(engine, &mixer, &heard, 14, 12, kMusic, 1e-4f);
     CHECK(KaraokeEngineGaveUp(engine), "it never gave up");
+    // a window under way at either end counts for a part.
+    KaraokeEngineStats after = KaraokeEngineReadStats(engine);
+    double windows = after.windows - before.windows, spent = after.modelSeconds - before.modelSeconds;
+    CHECK(windows > 2 && spent >= 0.4 * (windows - 1), "%.2f s counted for %.0f windows of 0.4 s", spent, windows);
     play(engine, &mixer, &heard, 1, 1000, kSong, 1e-4f);
     KaraokeEngineSetSeparator(engine, [Halves new]);
     CHECK(!KaraokeEngineGaveUp(engine), "another separator is not tried");

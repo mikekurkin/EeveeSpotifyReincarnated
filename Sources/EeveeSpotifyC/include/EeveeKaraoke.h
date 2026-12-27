@@ -73,6 +73,7 @@ typedef struct {
     bool silentHere;        // Spotify says it plays, but nothing has come through here for 3 s: another device plays it
     double lead;            // seconds held ahead of what plays
     double averageMS;       // a two second window's separation; one is due every 1750 ms
+    double modelSeconds;    // spent separating since launch
     unsigned long long windows, failures;
 } EeveeKaraokeFacts;
 EeveeKaraokeFacts EeveeKaraokeReadFacts(void);
@@ -83,5 +84,11 @@ NSString *_Nullable EeveeKaraokeError(void);
 NSString *_Nullable EeveeKaraokeHeardTrack(double *_Nullable position);
 // the memory left to the process before iOS closes it, 0 for unknown. any thread.
 unsigned long long EeveeKaraokeMemoryLeft(void);
+
+typedef struct {
+    double processorSeconds, processorJoules;   // this process's since launch; the joules are -1 when iOS does not tell
+    int pressure;                               // iOS's own heat level, finer than NSProcessInfoThermalState; -1 for unknown
+} EeveeKaraokeHeatFacts;
+EeveeKaraokeHeatFacts EeveeKaraokeReadHeat(void);
 
 NS_ASSUME_NONNULL_END

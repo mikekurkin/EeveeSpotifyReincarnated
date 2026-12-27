@@ -373,6 +373,7 @@ EeveeKaraokeFacts EeveeKaraokeReadFacts(void) {
         .silentHere = silentHere(),
         .lead = stats.lead,
         .averageMS = stats.averageMS,
+        .modelSeconds = stats.modelSeconds,
         .windows = stats.windows,
         .failures = stats.failures,
     };

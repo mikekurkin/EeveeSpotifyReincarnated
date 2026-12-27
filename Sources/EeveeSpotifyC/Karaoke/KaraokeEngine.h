@@ -60,6 +60,7 @@ typedef struct {
     double lead, targetLead;     // seconds
     double ready;                // seconds separated ahead of what plays, negative when behind
     double averageMS;            // a window's separation, a running average
+    double modelSeconds;         // all of them since the engine was made, the failed ones too
     unsigned long long windows, failures, dryFrames, aheadStops;
     unsigned long long written, played;   // frames pulled from Spotify's mixer and played, since the engine was made
     double dropped;              // seconds of held sound never played (flushes)

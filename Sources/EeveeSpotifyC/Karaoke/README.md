@@ -14,6 +14,7 @@ brought over. It is maintained here on its own from that point.
 |---|---|
 | `../include/EeveeKaraoke.h` | The API the Swift side calls, and the protocol every separator follows |
 | `KaraokeEngine.h/.m` | Reads Spotify's sound ahead, has it separated on a worker thread, and plays it with the vocals turned down |
+| `KaraokeHeatMeter.m` | The processor's energy and iOS's finer heat level, for the heat log |
 | `KaraokeStage.h/.m` | The engine on Spotify's sound: seeks, skips, track changes, the end of the queue, and the clock's correction |
 | `KaraokeVoiceModel.m` | The downloaded voice models (RoFormer, Light, SCNet) through Core ML |
 | `KaraokeHTDemucs.m` | HTDemucs through Core ML, on the processor only |
@@ -80,3 +81,15 @@ a window takes (1750 ms keeps up), what is held, and where Spotify and the liste
 - the lyrics and the progress bar through a whole song, a seek, a skip, a pause, and into the next song
 - pitch and speed changed while it is on
 - AirPods and Bluetooth, a call or Siri, and moving playback to another device and back
+
+### Heat
+
+iOS gives apps no temperature, so `[Karaoke][Heat]` lines tell the models apart by the processor's power, by how long a
+model is at work, and by how iOS's levels (nominal, fair, serious, critical) move meanwhile. There is one every 15
+seconds and at each change of level, charging or model, then a table of all that ran since launch. A power in brackets
+is what is added to the song played with no model, so play some with Original first. The Neural Engine's energy is not in
+it. To compare models, unplug the iPhone, keep the screen's brightness, and give each about five minutes from the same
+level.
+
+Only at the critical level does the session itself step in: Light, or Apple's where that is not downloaded, takes over
+from a downloaded model until iOS is back below serious.

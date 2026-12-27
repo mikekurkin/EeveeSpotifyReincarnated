@@ -36,8 +36,10 @@ final class KaraokeModelLoader {
 
     /// Fast enough to be heard without gaps.
     var keepsUp: Bool {
-        separator != nil && (windowSeconds < Self.longestWindow || (fast == .ready && voiceModel?.fastFailed == false))
+        separator != nil && (windowSeconds < Self.longestWindow || usesNeuralEngine)
     }
+    var usesNeuralEngine: Bool { fast == .ready && voiceModel?.fastFailed == false }
+    var isPreparing: Bool { state == .loading || fast == .loading }
 
     func want(_ model: KaraokeModel) {
         keepToken += 1
