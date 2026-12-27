@@ -22,6 +22,14 @@ on:
           - artifacts
           - filebin
           - both
+      runner:
+        description: "Machine to build on (try macos-15-intel when macos-latest stays queued)"
+        default: "macos-latest"
+        required: true
+        type: choice
+        options:
+          - macos-latest
+          - macos-15-intel
 
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -29,7 +37,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
