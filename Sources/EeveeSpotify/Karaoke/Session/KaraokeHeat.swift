@@ -146,8 +146,9 @@ final class KaraokeHeat {
 
     // iOS locks the app's files away a few seconds after the iPhone is locked.
     private var place: String {
-        guard UIApplication.shared.applicationState == .background else { return "" }
-        return UIApplication.shared.isProtectedDataAvailable ? ", in the background" : ", locked"
+        let tv = KaraokeTV.shared.isShowing ? ", with a TV" : ""
+        guard UIApplication.shared.applicationState == .background else { return tv }
+        return (UIApplication.shared.isProtectedDataAvailable ? ", in the background" : ", locked") + tv
     }
 
     private func log(_ text: String) {

@@ -23,7 +23,7 @@ final class KaraokePlaybackTracker {
     private var lastURI: String?
     private var lastIsPaused = false
     // of the last few songs: the one before is still heard while karaoke holds its end.
-    private var infos: [(uri: String, title: String, artist: String, duration: Double)] = []
+    private var infos: [KaraokeTrackInfo] = []
 
     private var didDumpStateShape = false
 
@@ -97,6 +97,11 @@ final class KaraokePlaybackTracker {
         }
         let title = trackText("trackTitle"), artist = trackText("artistName")
         let duration = (safeValue("duration") as? NSNumber)?.doubleValue ?? 0
+        let metadata: [String: String] = {
+            guard let trackObj, trackObj.responds(to: Selector(("metadata"))) else { return [:] }
+            return (trackObj.value(forKey: "metadata") as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
+        }()
+        let info = KaraokeTrackInfo(uri: uriString, title: title, artist: artist, duration: duration, metadata: metadata)
 
         // A state whose item is not a music track (podcast episode, ad, local file)
         // means the previous track's lyrics no longer apply.
@@ -111,7 +116,7 @@ final class KaraokePlaybackTracker {
             if !uriString.isEmpty {
                 self.lastURI = uriString
                 self.infos.removeAll { $0.uri == uriString }
-                self.infos.append((uriString, title, artist, duration))
+                self.infos.append(info)
                 if self.infos.count > 4 { self.infos.removeFirst() }
             }
 
@@ -184,16 +189,19 @@ final class KaraokePlaybackTracker {
         queue.sync { lastURI }
     }
 
-    /// `duration` in seconds, 0 for unknown.
-    func info(ofURI uri: String) -> (title: String, artist: String, duration: Double)? {
-        queue.sync { infos.last { $0.uri == uri }.map { ($0.title, $0.artist, $0.duration) } }
+    func info(ofURI uri: String) -> KaraokeTrackInfo? {
+        queue.sync { infos.last { $0.uri == uri } }
     }
 
     /// The track that is heard: karaoke reads ahead, so for a few seconds the player can report the one after it.
-    /// Main thread, like heardPositionMs().
+    /// Main thread, like heardInfo() and heardPositionMs().
     func heardTrackId() -> String? {
         guard let uri = KaraokeFeature.heard()?.uri else { return currentTrackId() }
         return uri.hasPrefix("spotify:track:") ? String(uri.dropFirst("spotify:track:".count)) : nil
+    }
+
+    func heardInfo() -> KaraokeTrackInfo? {
+        (KaraokeFeature.heard()?.uri ?? currentURI()).flatMap(info(ofURI:))
     }
 
     func heardPositionMs() -> Int {

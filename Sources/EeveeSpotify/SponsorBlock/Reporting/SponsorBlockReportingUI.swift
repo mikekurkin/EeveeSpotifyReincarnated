@@ -231,7 +231,8 @@ enum SponsorBlockReportingUI {
 
     private static func topVC() -> UIViewController? {
         for scene in UIApplication.shared.connectedScenes {
-            guard let ws = scene as? UIWindowScene,
+            // Not karaoke's picture on a TV.
+            guard let ws = scene as? UIWindowScene, ws.session.role == .windowApplication,
                   ws.activationState == .foregroundActive else { continue }
             let win = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first
             guard var top = win?.rootViewController else { continue }

@@ -9,8 +9,6 @@ import SwiftUI
 /// before enumeration/hooking can happen).
 final class KaraokeOverlayPresenter {
     private(set) static var isPresented = false
-    // Spotify's own wish for the screen to stay on, put back when ours closes.
-    private static var idleTimerWasDisabled = false
 
     private static var hasLyricsView: Bool {
         UserDefaults.karaokeOptions.enabled && UserDefaults.lyricsSource.supportsCustomLyricsView
@@ -55,8 +53,7 @@ final class KaraokeOverlayPresenter {
         if karaoke, #available(iOS 16.0, *) {
             KaraokeReturnButton.shared.hide()
             KaraokeSession.shared.begin()
-            idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
-            UIApplication.shared.isIdleTimerDisabled = true
+            KaraokeAwake.hold(for: .screen)
         }
         host.present(hosting, animated: true)
     }
@@ -68,7 +65,7 @@ final class KaraokeOverlayPresenter {
         guard isPresented else { return }
         isPresented = false
         if #available(iOS 16.0, *), KaraokeSession.shared.isActive {
-            UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
+            KaraokeAwake.release(.screen)
             if ending { KaraokeSession.shared.end() } else { KaraokeReturnButton.shared.show() }
         }
         // From the one under it, so that a sheet on top of the screen goes with it.

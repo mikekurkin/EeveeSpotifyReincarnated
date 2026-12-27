@@ -50,6 +50,24 @@ loads them for its card, LRCLIB, PetitLyrics. Lyrics timed by the word come befo
 card, the lyrics button and the lyrics saved for offline stay with the chosen source. Genius has no timing. PetitLyrics
 answers most songs' timed lyrics in a format of its own, which are left out.
 
+### On a TV
+
+`Sources/EeveeSpotify/Karaoke/TV` gives a TV or a Mac a picture of its own, over AirPlay's screen mirroring or a cable,
+while the iPhone shows anything else: large lyrics beside the cover or Canvas, which also fills the screen behind them,
+blurred.
+
+- iOS 27 connects a scene for it once a view controller has registered a scene accessory, and takes it away while that
+  view controller is not visible. Spotify's own are covered by its player, so `KaraokeTV` registers one in a window of a
+  point's size. The calls go by name, as the SDK here does not have them. Before iOS 27 there is no TV picture.
+- A countdown stands where nothing is sung for five seconds, or three at the beginning (`KaraokeTVRow.swift`). Lyrics
+  timed by the line often do not say when a line ends, so there it takes a gap that no line would fill.
+- Canvas comes from the player's metadata, else from the service Spotify asks for it.
+- What moves is Core Animation's or drawn by the processor, as iOS keeps the graphics chip from apps in the background.
+
+`[Karaoke][TV]` lines say when the scene comes, goes and changes state, whether the iPhone is locked, and how often the
+picture was drawn since the line before. Whether it goes on while the iPhone is locked is not known yet. The TV page of
+karaoke's screen has a way to turn the iPhone's screen dark without locking it.
+
 ## Models
 
 Measured on the 50 seven-second clips of MUSDB18, the music that is left against the real one (higher is better), and
@@ -100,7 +118,7 @@ iOS gives apps no temperature, so `[Karaoke][Heat]` lines tell the models apart 
 model is at work, and by how iOS's levels (nominal, fair, serious, critical) move meanwhile. There is one every 15
 seconds and at each change of level, charging or model, then a table of all that ran since launch. A power in brackets
 is what is added to the song played with no model for a minute or more in the same place (on the screen, in the
-background, locked), so play some with Original there first. The Neural Engine's energy is not in it. To compare models,
+background, locked, with a TV), so play some with Original there first. The Neural Engine's energy is not in it. To compare models,
 unplug the iPhone, keep the screen's brightness, and give each about five minutes from the same level.
 
 Only at the critical level does the session itself step in: Light, or Apple's where that is not downloaded, takes over

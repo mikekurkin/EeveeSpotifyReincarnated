@@ -9,12 +9,13 @@ struct KaraokeControlsView: View {
     let end: () -> Void
 
     @ObservedObject private var session = KaraokeSession.shared
+    @ObservedObject private var tv = KaraokeTV.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sheet: Sheet?
     private let feedback = UISelectionFeedbackGenerator()
 
     private enum Sheet: String, Identifiable {
-        case intro, settings
+        case intro, settings, tv
         var id: String { rawValue }
     }
 
@@ -46,6 +47,7 @@ struct KaraokeControlsView: View {
             switch sheet {
             case .intro: KaraokeIntroView()
             case .settings: KaraokeSettingsSheet()
+            case .tv: KaraokeTVSheet()
             }
         }
     }
@@ -65,14 +67,23 @@ struct KaraokeControlsView: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
-            Button { sheet = .settings } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 18))
-                    .foregroundColor(.white.opacity(0.7))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                headerButton(tv.isShowing ? "tv.fill" : "tv", color: tv.isShowing ? EeveeTheme.accent : .white.opacity(0.7)) { sheet = .tv }
+                    .accessibilityLabel("karaoke_tv".localized)
+                    .accessibilityValue(tv.isShowing ? "karaoke_tv_showing".localized : "")
+                headerButton("gearshape.fill", color: .white.opacity(0.7)) { sheet = .settings }
+                    .accessibilityLabel("karaoke_settings".localized)
             }
-            .accessibilityLabel("karaoke_settings".localized)
+        }
+    }
+
+    private func headerButton(_ symbol: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .foregroundColor(color)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
     }
 

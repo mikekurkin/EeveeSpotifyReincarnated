@@ -151,7 +151,8 @@ final class SponsorBlockToast {
 
     private func activeKeyWindow() -> UIWindow? {
         for scene in UIApplication.shared.connectedScenes {
-            guard let ws = scene as? UIWindowScene,
+            // Not karaoke's picture on a TV.
+            guard let ws = scene as? UIWindowScene, ws.session.role == .windowApplication,
                   ws.activationState == .foregroundActive else { continue }
             if let key = ws.windows.first(where: { $0.isKeyWindow }) { return key }
             if let any = ws.windows.first { return any }

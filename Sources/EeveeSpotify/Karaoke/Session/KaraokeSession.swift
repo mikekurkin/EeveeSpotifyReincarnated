@@ -129,6 +129,7 @@ final class KaraokeSession: ObservableObject {
         // ahead of the first tap, so that it is quicker.
         let model = eased(chosenModel)
         if model.isDownloaded { loader.want(model) }
+        KaraokeTV.shared.begin()
     }
 
     func end() {
@@ -150,6 +151,7 @@ final class KaraokeSession: ObservableObject {
         status = .none
         loader.release()
         heat.end()
+        KaraokeTV.shared.end()
         isActive = false
     }
 
